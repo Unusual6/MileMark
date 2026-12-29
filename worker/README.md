@@ -33,9 +33,10 @@ MileMark 是纯静态站点，而 GitHub OAuth 在「用授权码换 access_toke
 cd worker
 npx wrangler login            # 首次使用需在浏览器授权 Cloudflare 账号
 npx wrangler deploy           # 部署，输出 https://milemark-oauth.<你的子域>.workers.dev
-npx wrangler secret put GITHUB_CLIENT_ID
 npx wrangler secret put GITHUB_CLIENT_SECRET
 ```
+
+`GITHUB_CLIENT_ID` 与 `ALLOWED_ORIGINS` 已写入 `wrangler.toml` 的 `[vars]`（均为公开信息），无需再手动配置，只需设置 Secret `GITHUB_CLIENT_SECRET`。
 
 `wrangler.toml` 里 `ALLOWED_ORIGINS` 默认已包含线上地址与本地常用端口：
 
@@ -47,14 +48,23 @@ ALLOWED_ORIGINS = "https://unusual6.github.io,http://localhost:5173,http://local
 
 ### 方式 B：Cloudflare Dashboard 粘贴代码（无需安装工具）
 
-1. 登录 <https://dash.cloudflare.com/> → **Workers & Pages** → **Create** → **Create Worker**。
-2. 命名如 `milemark-oauth`，部署后用编辑器打开代码，把 `oauth-proxy.js` 的全部内容粘贴进去并再次部署。
+1. 登录 <https://dash.cloudflare.com/> → **Workers & Pages** → **Create** → **Create Worker**（注意是 Worker，不是 Pages）。
+2. 命名 `milemark-oauth`，部署后用编辑器打开代码，把 `oauth-proxy.js` 的全部内容粘贴进去并再次部署。
 3. 进入该 Worker 的 **Settings → Variables and Secrets**，添加：
-   - `GITHUB_CLIENT_ID`（类型 Text 或 Secret）：OAuth App 的 Client ID
-   - `GITHUB_CLIENT_SECRET`（类型 **Secret**）：OAuth App 的 Client Secret
-   - `ALLOWED_ORIGINS`（类型 Text）：`https://unusual6.github.io,http://localhost:5173,http://localhost:4173`
+   - `GITHUB_CLIENT_ID`（Text）：`Ov23liHtEMKmMj6F3Snl`
+   - `GITHUB_CLIENT_SECRET`（类型选 **Secret**）：OAuth App 的 Client Secret
+   - `ALLOWED_ORIGINS`（Text）：`https://unusual6.github.io,http://localhost:5173,http://localhost:4173`
 
 部署完成后记下 Worker 地址，形如 `https://milemark-oauth.<你的子域>.workers.dev`。
+
+### 方式 C：绑定 Git 仓库自动部署（Workers Builds，可选）
+
+绑定仓库只是让每次 push 时自动重新部署 Worker，并不是必需的；若使用需注意：
+
+- Worker 名称必须与 `wrangler.toml` 中的 `name = "milemark-oauth"` 一致，否则构建失败。
+- **Settings → Build → Root directory** 填 `worker`（Worker 代码在仓库子目录），Build command 留空，Deploy command 用默认的 `npx wrangler deploy`。
+- 运行时变量和密钥在 Worker → **Settings → Variables and Secrets** 添加；**不是** Settings → Build 里的「Build variables and secrets」（那个只在构建阶段可用，Worker 运行时读不到）。
+- `GITHUB_CLIENT_ID` 与 `ALLOWED_ORIGINS` 已在 `wrangler.toml` 的 `[vars]` 中，部署时自动生效；只需在面板添加一个 **Secret**：`GITHUB_CLIENT_SECRET`（Secret 不会被 `wrangler deploy` 覆盖）。
 
 ### 验证代理
 

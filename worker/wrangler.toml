@@ -5,8 +5,9 @@ compatibility_date = "2025-10-01"
 # 允许调用 OAuth 代理的前端来源（协议 + 域名 + 端口，不含路径），逗号分隔。
 # 本地开发若使用其他端口，请自行追加，例如 http://localhost:5174
 [vars]
+# GitHub OAuth App 的 Client ID（公开信息，可写入配置）
+GITHUB_CLIENT_ID = "Ov23liHtEMKmMj6F3Snl"
 ALLOWED_ORIGINS = "https://unusual6.github.io,http://localhost:5173,http://localhost:4173"
 
-# Secrets（不要写进此文件）：
-#   npx wrangler secret put GITHUB_CLIENT_ID
+# Secret（不要写进此文件，部署后通过命令行或 Dashboard 设置）：
 #   npx wrangler secret put GITHUB_CLIENT_SECRET
