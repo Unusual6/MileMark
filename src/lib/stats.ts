@@ -20,6 +20,9 @@ export interface SportStat {
   totalElevation: number;
   totalReps: number;
   maxReps: number;
+  /** 引体向上中的双力臂累计次数与单次最多 */
+  totalMuscleUp: number;
+  maxMuscleUp: number;
 }
 
 function emptySportStat(): SportStat {
@@ -34,6 +37,8 @@ function emptySportStat(): SportStat {
     totalElevation: 0,
     totalReps: 0,
     maxReps: 0,
+    totalMuscleUp: 0,
+    maxMuscleUp: 0,
   };
 }
 
@@ -121,6 +126,10 @@ export function computeStats(
     s.totalElevation += w.elevation ?? 0;
     s.totalReps += w.reps ?? 0;
     if ((w.reps ?? 0) > s.maxReps) s.maxReps = w.reps ?? 0;
+    if (w.sport === 'pullup' && w.pullupType === 'muscleup') {
+      s.totalMuscleUp += w.reps ?? 0;
+      if ((w.reps ?? 0) > s.maxMuscleUp) s.maxMuscleUp = w.reps ?? 0;
+    }
 
     totalSessions += 1;
     totalDurationMin += w.durationMin;

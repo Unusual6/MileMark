@@ -4,6 +4,7 @@ import type {
   LegacySportId,
   MoodId,
   PresetSportId,
+  PullupType,
   SportIconKey,
   SportId,
   SportMetric,
@@ -252,17 +253,37 @@ export function sportConfig(
   return fallbackSportConfig(id);
 }
 
-/** 打卡表单可选的运动（预设 + 自定义，不含已下线的旧类型） */
-export function selectableSportIds(customSports: readonly CustomSport[] = []): SportId[] {
-  return [...PRESET_SPORT_IDS, ...customSports.map((c) => c.id)];
+/** 引体向上的动作类型选项 */
+export const PULLUP_VARIANTS: { id: PullupType; label: string }[] = [
+  { id: 'pullup', label: '引体向上' },
+  { id: 'muscleup', label: '双力臂' },
+];
+
+/** 打卡表单可选的运动（预设 + 自定义，不含已下线的旧类型），支持自定义排序 */
+export function selectableSportIds(
+  customSports: readonly CustomSport[] = [],
+  sportOrder: readonly SportId[] = [],
+): SportId[] {
+  const base: SportId[] = [...PRESET_SPORT_IDS, ...customSports.map((c) => c.id)];
+  if (sportOrder.length === 0) return base;
+  const valid = new Set<SportId>(base);
+  const out: SportId[] = [];
+  for (const id of sportOrder) {
+    if (valid.has(id) && !out.includes(id)) out.push(id);
+  }
+  for (const id of base) {
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
-/** 展示用运动列表：预设 + 自定义 + 历史记录里出现过的旧类型/未知自定义 */
+/** 展示用运动列表：预设 + 自定义 + 历史记录里出现过的旧类型/未知自定义，支持自定义排序 */
 export function visibleSportIds(
   customSports: readonly CustomSport[] = [],
   presentSports: Iterable<SportId> = [],
+  sportOrder: readonly SportId[] = [],
 ): SportId[] {
-  const out = selectableSportIds(customSports);
+  const out = selectableSportIds(customSports, sportOrder);
   const seen = new Set<SportId>(out);
   for (const id of presentSports) {
     if (seen.has(id)) continue;
@@ -351,7 +372,7 @@ export function workoutTitle(w: Workout, customSports: readonly CustomSport[] = 
     case 'ski':
       return w.resort?.trim() ? w.resort.trim() : '滑雪训练';
     case 'pullup':
-      return '引体向上';
+      return w.pullupType === 'muscleup' ? '双力臂' : '引体向上';
     case 'cycle':
       return '骑行训练';
     case 'hike':
@@ -463,6 +484,10 @@ export function workoutDetailItems(
       break;
     }
     case 'pullup': {
+      items.push({
+        label: '动作类型',
+        value: w.pullupType === 'muscleup' ? '双力臂' : '引体向上',
+      });
       if (w.sets) items.push({ label: '完成组数', value: `${w.sets} 组` });
       if (w.sets && w.reps) {
         items.push({ label: '每组平均', value: `${trimNum(w.reps / w.sets, 1)} 个` });

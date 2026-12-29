@@ -53,13 +53,16 @@ export function HomePage({ state, stats, badges, onOpenLog, onNavigate, onOpenDe
   const achieved = remaining === 0;
 
   const customSports = profile.customSports ?? [];
-  const selectable = selectableSportIds(customSports);
-  const orderedSports: SportId[] = [
-    ...profile.focusSports.filter(
-      (s, i, arr) => arr.indexOf(s) === i && selectable.includes(s),
-    ),
-    ...selectable.filter((s) => !profile.focusSports.includes(s)),
-  ];
+  const selectable = selectableSportIds(customSports, profile.sportOrder);
+  const orderedSports: SportId[] =
+    profile.sportOrder.length > 0
+      ? selectable
+      : [
+          ...profile.focusSports.filter(
+            (s, i, arr) => arr.indexOf(s) === i && selectable.includes(s),
+          ),
+          ...selectable.filter((s) => !profile.focusSports.includes(s)),
+        ];
 
   const todayWorkouts = workouts
     .filter((w) => w.date === today)

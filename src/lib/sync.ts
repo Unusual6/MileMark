@@ -97,6 +97,7 @@ function canonicalWorkout(workout: Workout): Record<string, unknown> {
   if (workout.sets !== undefined) out.sets = workout.sets;
   if (workout.reps !== undefined) out.reps = workout.reps;
   if (workout.stroke !== undefined) out.stroke = workout.stroke;
+  if (workout.pullupType !== undefined) out.pullupType = workout.pullupType;
   if (workout.maxSpeed !== undefined) out.maxSpeed = workout.maxSpeed;
   if (workout.drop !== undefined) out.drop = workout.drop;
   if (workout.resort !== undefined) out.resort = workout.resort;
@@ -126,6 +127,7 @@ function canonicalState(state: SyncState): unknown {
       nickname: state.profile.nickname,
       weeklyGoal: state.profile.weeklyGoal,
       focusSports: [...state.profile.focusSports],
+      sportOrder: [...(state.profile.sportOrder ?? [])],
       customSports: state.profile.customSports.map((c) => ({
         id: c.id,
         name: c.name,

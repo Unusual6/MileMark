@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import type { CustomSport, Workout } from '../types';
+import type { CustomSport, SportId, Workout } from '../types';
 import {
   CUSTOM_SPORT_COLORS,
   MAX_CUSTOM_SPORTS,
   PRESET_SPORT_IDS,
+  PULLUP_VARIANTS,
   customSportConfig,
   estimateCalories,
   formatSportTotal,
@@ -13,6 +14,7 @@ import {
   selectableSportIds,
   sportConfig,
   visibleSportIds,
+  workoutDetailItems,
   workoutTitle,
 } from './sports';
 
@@ -78,6 +80,27 @@ describe('可选与展示运动列表', () => {
     const ids = visibleSportIds([coreSport], workouts.map((w) => w.sport));
     expect(ids).toEqual(['swim', 'ski', 'pullup', 'hike', 'custom-core01', 'run', 'custom-old999']);
   });
+
+  test('自定义排序优先，缺失与无效项自动补齐', () => {
+    const order: SportId[] = ['pullup', 'custom-yoga02', 'bogus', 'run', 'pullup'];
+    expect(selectableSportIds([coreSport, yogaSport], order)).toEqual([
+      'pullup',
+      'custom-yoga02',
+      'swim',
+      'ski',
+      'hike',
+      'custom-core01',
+    ]);
+    expect(visibleSportIds([coreSport, yogaSport], ['run'], order)).toEqual([
+      'pullup',
+      'custom-yoga02',
+      'swim',
+      'ski',
+      'hike',
+      'custom-core01',
+      'run',
+    ]);
+  });
 });
 
 describe('运动配置解析', () => {
@@ -138,6 +161,19 @@ describe('自定义运动展示与计算', () => {
     expect(workoutTitle({ ...base, sport: 'custom-core01', reps: 10 }, [coreSport])).toBe('核心训练');
     expect(workoutTitle({ ...base, sport: 'custom-yoga02' }, [yogaSport])).toBe('瑜伽训练');
     expect(workoutTitle({ ...base, sport: 'run', distanceKm: 5 })).toBe('跑步训练');
+  });
+
+  test('引体增加双力臂动作类型：标题与详情区分', () => {
+    const base = { id: 'w', date: '2026-12-29', durationMin: 10, mood: 'good' as const, createdAt: 1 };
+    expect(PULLUP_VARIANTS.map((v) => v.label)).toEqual(['引体向上', '双力臂']);
+    const muscleup = { ...base, sport: 'pullup', reps: 5, sets: 2, pullupType: 'muscleup' as const };
+    expect(workoutTitle(muscleup)).toBe('双力臂');
+    expect(workoutTitle({ ...base, sport: 'pullup', reps: 10, sets: 3 })).toBe('引体向上');
+    expect(workoutDetailItems(muscleup)[0]).toEqual({ label: '动作类型', value: '双力臂' });
+    expect(workoutDetailItems({ ...base, sport: 'pullup', reps: 10, sets: 3 })[0]).toEqual({
+      label: '动作类型',
+      value: '引体向上',
+    });
   });
 
   test('估算消耗：次数项目无时长时按次数估算，有则按时长计算', () => {

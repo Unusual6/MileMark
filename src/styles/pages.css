@@ -671,7 +671,205 @@
 }
 
 .records-page > .chip-scroll {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+}
+
+/* 个人最好成绩（PB） */
+
+.pb-panel {
+  margin-bottom: 18px;
+  padding: 14px 14px 12px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.pb-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pb-panel-head h2 {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+}
+
+.pb-panel-head p {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pb-panel-icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  color: var(--brand);
+}
+
+.pb-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  margin: 0 -14px;
+  padding: 2px 14px 4px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pb-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-scroll.is-single {
+  overflow: visible;
+}
+
+.pb-card {
+  flex: 0 0 auto;
+  width: 232px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, var(--sc-soft), rgba(255, 255, 255, 0.02) 70%);
+  border: 1px solid var(--sc-border);
+  min-width: 0;
+}
+
+.pb-scroll.is-single .pb-card {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.pb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pb-card-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sc-soft);
+  color: var(--sc);
+}
+
+.pb-card-sport {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pb-tag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--sc-soft);
+  border: 1px solid var(--sc-border);
+  color: var(--sc);
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.pb-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pb-main-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pb-main-value {
+  font-family: var(--font-num);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--sc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pb-main-date {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.pb-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+}
+
+.pb-sub li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.pb-sub span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pb-sub strong {
+  font-family: var(--font-num);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pb-card.is-empty {
+  background: rgba(255, 255, 255, 0.025);
+  border-color: var(--line);
+}
+
+.pb-card.is-empty .pb-card-icon,
+.pb-card.is-empty .pb-main-value,
+.pb-card.is-empty .pb-tag {
+  color: var(--muted-2);
+}
+
+.pb-card.is-empty .pb-tag {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--line);
 }
 
 .records-sections {

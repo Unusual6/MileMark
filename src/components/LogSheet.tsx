@@ -1,9 +1,17 @@
-import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { Activity, CalendarDays, Check, Plus } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { Activity, CalendarDays, Check, GripVertical, Plus } from 'lucide-react';
 import type { BadgeStatus } from '../data/badges';
 import {
   MOODS,
-  PRESET_SPORT_IDS,
+  PULLUP_VARIANTS,
   estimateCalories,
   inputNumberString,
   repsUnit,
@@ -26,6 +34,7 @@ import {
   SWIM_STROKES,
   type CustomSport,
   type MoodId,
+  type PullupType,
   type SportId,
   type SwimStroke,
   type Workout,
@@ -38,9 +47,13 @@ interface Props {
   initialSport?: SportId;
   editing?: Workout | null;
   customSports?: readonly CustomSport[];
+  sportOrder?: readonly SportId[];
   onClose: () => void;
   onSaved: (payload: { mode: 'add' | 'edit'; workout: Workout; newBadges: BadgeStatus[] }) => void;
 }
+
+const LONG_PRESS_MS = 420;
+const MOVE_CANCEL_PX = 10;
 
 function toNum(s: string): number {
   const n = Number.parseFloat(s);
@@ -67,14 +80,23 @@ export function LogSheet({
   initialSport,
   editing = null,
   customSports = [],
+  sportOrder = [],
   onClose,
   onSaved,
 }: Props) {
   const today = todayKey();
   const yesterday = addDays(today, -1);
-  const defaultSport: SportId = editing?.sport ?? initialSport ?? PRESET_SPORT_IDS[0];
+  const defaultSport: SportId =
+    editing?.sport ?? initialSport ?? selectableSportIds(customSports, sportOrder)[0];
 
   const [sport, setSport] = useState<SportId>(defaultSport);
+  const [order, setOrder] = useState<SportId[]>(() => selectableSportIds(customSports, sportOrder));
+  const [reordering, setReordering] = useState(false);
+  const [draggingId, setDraggingId] = useState<SportId | null>(null);
+  const orderRef = useRef<SportId[]>(order);
+  const pressRef = useRef<{ id: SportId; x: number; y: number; timer: number } | null>(null);
+  const dragRef = useRef<SportId | null>(null);
+  const suppressClickRef = useRef(false);
   const [showForm, setShowForm] = useState(false);
   const [date, setDate] = useState(editing?.date ?? today);
   const [distanceStr, setDistanceStr] = useState(() => {
@@ -88,6 +110,7 @@ export function LogSheet({
   const [repsStr, setRepsStr] = useState(editing?.reps ? String(editing.reps) : '');
   const [setsStr, setSetsStr] = useState(editing?.sets ? String(editing.sets) : '');
   const [stroke, setStroke] = useState<SwimStroke>(editing?.stroke ?? '自由泳');
+  const [pullupType, setPullupType] = useState<PullupType>(editing?.pullupType ?? 'pullup');
   const [maxSpeedStr, setMaxSpeedStr] = useState(
     editing?.maxSpeed ? inputNumberString(editing.maxSpeed, 1) : '',
   );
@@ -108,10 +131,16 @@ export function LogSheet({
   const isHike = sport === 'hike';
 
   const pickerIds = useMemo(() => {
-    const ids = selectableSportIds(customSports);
-    if (!ids.includes(sport)) ids.unshift(sport);
-    return ids;
-  }, [customSports, sport]);
+    if (!order.includes(sport)) return [sport, ...order];
+    return order;
+  }, [order, sport]);
+
+  useEffect(
+    () => () => {
+      if (pressRef.current) window.clearTimeout(pressRef.current.timer);
+    },
+    [],
+  );
 
   const durationPresets = useMemo(() => {
     if (isSki) return [120, 180, 240, 300];
@@ -190,7 +219,90 @@ export function LogSheet({
     setResortStr('');
     setElevationStr('');
     setStroke('自由泳');
+    setPullupType('pullup');
     setErrors({});
+  }
+
+  function applyOrder(next: SportId[]) {
+    orderRef.current = next;
+    setOrder(next);
+    actions.setSportOrder(next);
+  }
+
+  function moveSport(id: SportId, targetId: SportId) {
+    const prev = orderRef.current;
+    const from = prev.indexOf(id);
+    const to = prev.indexOf(targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...prev];
+    next.splice(from, 1);
+    next.splice(to, 0, id);
+    applyOrder(next);
+  }
+
+  function clearPress() {
+    if (pressRef.current) {
+      window.clearTimeout(pressRef.current.timer);
+      pressRef.current = null;
+    }
+  }
+
+  function exitReorder() {
+    clearPress();
+    dragRef.current = null;
+    suppressClickRef.current = false;
+    setDraggingId(null);
+    setReordering(false);
+  }
+
+  function handlePickerPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (editing) return;
+    const chip = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-sport-id]');
+    const id = chip?.dataset.sportId as SportId | undefined;
+    if (!chip || !id) return;
+    if (reordering) {
+      e.preventDefault();
+      dragRef.current = id;
+      setDraggingId(id);
+      return;
+    }
+    suppressClickRef.current = false;
+    clearPress();
+    const timer = window.setTimeout(() => {
+      pressRef.current = null;
+      suppressClickRef.current = true;
+      dragRef.current = id;
+      setDraggingId(id);
+      setReordering(true);
+    }, LONG_PRESS_MS);
+    pressRef.current = { id, x: e.clientX, y: e.clientY, timer };
+  }
+
+  function handlePickerPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (pressRef.current) {
+      const dx = e.clientX - pressRef.current.x;
+      const dy = e.clientY - pressRef.current.y;
+      if (dx * dx + dy * dy > MOVE_CANCEL_PX * MOVE_CANCEL_PX) clearPress();
+      return;
+    }
+    const dragging = dragRef.current;
+    if (!dragging || !reordering) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const chip = el?.closest<HTMLElement>('[data-sport-id]');
+    const targetId = chip?.dataset.sportId as SportId | undefined;
+    if (targetId && targetId !== dragging) moveSport(dragging, targetId);
+  }
+
+  function handlePickerPointerEnd() {
+    clearPress();
+    dragRef.current = null;
+    setDraggingId(null);
+  }
+
+  function addSportToOrder(id: SportId) {
+    if (orderRef.current.includes(id)) return;
+    applyOrder([...orderRef.current, id]);
   }
 
   function handleSubmit(e?: FormEvent) {
@@ -204,7 +316,11 @@ export function LogSheet({
       const reps = toNum(repsStr);
       const sets = toNum(setsStr);
       if (!repsStr || !(reps > 0)) {
-        errs.reps = isPullup ? '请输入完成的引体次数' : '请输入完成的总次数';
+        errs.reps = isPullup
+          ? pullupType === 'muscleup'
+            ? '请输入完成的双力臂次数'
+            : '请输入完成的引体次数'
+          : '请输入完成的总次数';
       } else if (reps > 2000) {
         errs.reps = isPullup ? '单次次数不能超过 2000 个' : '单次次数不能超过 2000 次';
       }
@@ -278,6 +394,7 @@ export function LogSheet({
         ...base,
         reps: Math.round(toNum(repsStr)),
         ...(setsVal !== undefined ? { sets: setsVal } : {}),
+        ...(isPullup && pullupType === 'muscleup' ? { pullupType: 'muscleup' as const } : {}),
       };
     } else if (metric === 'duration') {
       input = base;
@@ -351,7 +468,30 @@ export function LogSheet({
       <form className="log-form" style={sheetStyle} onSubmit={handleSubmit} noValidate>
         {errors.form ? <p className="form-banner-error">{errors.form}</p> : null}
 
-        <div className="sport-picker" role="radiogroup" aria-label="运动项目">
+        {reordering ? (
+          <div className="sport-reorder-bar">
+            <span className="sport-reorder-hint">
+              <GripVertical size={14} />
+              按住标签拖动调整顺序
+            </span>
+            <button type="button" className="sport-reorder-done" onClick={exitReorder}>
+              完成
+            </button>
+          </div>
+        ) : !editing ? (
+          <p className="sport-picker-tip">长按标签可调整运动顺序</p>
+        ) : null}
+
+        <div
+          className={`sport-picker ${reordering ? 'is-reordering' : ''}`}
+          role="radiogroup"
+          aria-label="运动项目"
+          onPointerDown={handlePickerPointerDown}
+          onPointerMove={handlePickerPointerMove}
+          onPointerUp={handlePickerPointerEnd}
+          onPointerCancel={handlePickerPointerEnd}
+          onContextMenu={(e) => e.preventDefault()}
+        >
           {pickerIds.map((id) => {
             const s = sportConfig(id, customSports);
             const active = id === sport;
@@ -362,7 +502,10 @@ export function LogSheet({
                 role="radio"
                 aria-checked={active}
                 disabled={Boolean(editing) && !active}
-                className={`sport-pick ${active ? 'is-active' : ''}`}
+                data-sport-id={id}
+                className={`sport-pick ${active ? 'is-active' : ''} ${
+                  reordering ? 'is-reorder' : ''
+                } ${draggingId === id ? 'is-dragging' : ''}`}
                 style={
                   {
                     '--sc': s.color,
@@ -370,14 +513,25 @@ export function LogSheet({
                     '--sc-border': s.border,
                   } as CSSProperties
                 }
-                onClick={() => changeSport(id)}
+                onClick={() => {
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                  }
+                  if (reordering) return;
+                  changeSport(id);
+                }}
               >
-                <SportGlyph icon={s.icon} size={17} />
+                {reordering ? (
+                  <GripVertical size={15} className="sport-pick-grip" aria-hidden="true" />
+                ) : (
+                  <SportGlyph icon={s.icon} size={17} />
+                )}
                 <span>{s.name}</span>
               </button>
             );
           })}
-          {!editing ? (
+          {!editing && !reordering ? (
             <button
               type="button"
               className={`sport-pick sport-pick-add ${showForm ? 'is-active' : ''}`}
@@ -399,7 +553,10 @@ export function LogSheet({
               customSports={customSports}
               submitLabel="创建并使用"
               onCancel={() => setShowForm(false)}
-              onCreated={(s) => changeSport(s.id)}
+              onCreated={(s) => {
+                addSportToOrder(s.id);
+                changeSport(s.id);
+              }}
             />
           </div>
         ) : null}
@@ -447,6 +604,25 @@ export function LogSheet({
           </div>
           {errors.date ? <p className="field-error">{errors.date}</p> : null}
         </div>
+
+        {isPullup ? (
+          <div className="field">
+            <span className="field-label">动作类型</span>
+            <div className="seg-chips">
+              {PULLUP_VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  aria-pressed={pullupType === v.id}
+                  className={`chip ${pullupType === v.id ? 'is-active' : ''}`}
+                  onClick={() => setPullupType(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {metric === 'reps' ? (
           <div className="form-grid two">

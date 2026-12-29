@@ -15,6 +15,7 @@ function profile(patch: Partial<Profile> = {}): Profile {
     nickname: '运动者',
     weeklyGoal: 4,
     focusSports: [...CORE_SPORTS],
+    sportOrder: [],
     customSports: [],
     joinedAt: 1000,
     onboarded: true,
@@ -30,6 +31,20 @@ function runWorkout(id: string, patch: Partial<Workout> = {}): Workout {
     date: '2026-12-01',
     distanceKm: 5,
     durationMin: 30,
+    mood: 'good',
+    createdAt: 1000,
+    ...patch,
+  };
+}
+
+function pullupWorkout(id: string, patch: Partial<Workout> = {}): Workout {
+  return {
+    id,
+    sport: 'pullup',
+    date: '2026-12-01',
+    reps: 10,
+    sets: 3,
+    durationMin: 10,
     mood: 'good',
     createdAt: 1000,
     ...patch,
@@ -132,6 +147,30 @@ describe('mergeSyncStates', () => {
 
     remote.profileUpdatedAt = 200;
     expect(mergeSyncStates(local, remote).profile.nickname).toBe('本机');
+  });
+
+  test('资料里的运动排序随 profileUpdatedAt 取较新一方', () => {
+    const local = state({
+      profile: profile({ sportOrder: ['pullup', 'swim', 'ski', 'hike'] }),
+      profileUpdatedAt: 300,
+    });
+    const remote = state({
+      profile: profile({ sportOrder: ['swim', 'ski', 'pullup', 'hike'] }),
+      profileUpdatedAt: 200,
+    });
+    expect(mergeSyncStates(local, remote).profile.sportOrder).toEqual([
+      'pullup',
+      'swim',
+      'ski',
+      'hike',
+    ]);
+    remote.profileUpdatedAt = 400;
+    expect(mergeSyncStates(local, remote).profile.sportOrder).toEqual([
+      'swim',
+      'ski',
+      'pullup',
+      'hike',
+    ]);
   });
 
   test('合并是幂等且与参数顺序无关（无相同时间戳冲突时）', () => {
@@ -250,6 +289,33 @@ describe('syncStatesEqual', () => {
     const withNote = state({ workouts: [runWorkout('a', { note: '轻松跑' })] });
     const withoutNote = state({ workouts: [runWorkout('a')] });
     expect(syncStatesEqual(withNote, withoutNote)).toBe(false);
+  });
+
+  test('运动排序与引体动作类型变化时判定为不相等', () => {
+    const base = state({ profile: profile({ sportOrder: ['pullup', 'swim', 'ski', 'hike'] }) });
+    expect(
+      syncStatesEqual(
+        base,
+        state({ profile: profile({ sportOrder: ['swim', 'pullup', 'ski', 'hike'] }) }),
+      ),
+    ).toBe(false);
+    expect(syncStatesEqual(base, state({ profile: profile({ sportOrder: [] }) }))).toBe(false);
+    expect(
+      syncStatesEqual(
+        base,
+        state({ profile: profile({ sportOrder: ['pullup', 'swim', 'ski', 'hike'] }) }),
+      ),
+    ).toBe(true);
+
+    const normal = state({ workouts: [pullupWorkout('p1')] });
+    const muscleup = state({ workouts: [pullupWorkout('p1', { pullupType: 'muscleup' })] });
+    expect(syncStatesEqual(normal, muscleup)).toBe(false);
+    expect(syncStatesEqual(normal, state({ workouts: [pullupWorkout('p1', { pullupType: 'pullup' })] }))).toBe(
+      false,
+    );
+    expect(
+      syncStatesEqual(muscleup, state({ workouts: [pullupWorkout('p1', { pullupType: 'muscleup' })] })),
+    ).toBe(true);
   });
 });
 

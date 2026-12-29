@@ -11,6 +11,7 @@ import {
   SPORT_IDS,
   SPORTS,
   isCustomSportId,
+  selectableSportIds,
 } from '../data/sports';
 import { isValidKey, todayKey } from '../lib/date';
 import { computeStats } from '../lib/stats';
@@ -42,6 +43,7 @@ function defaultState(): AppState {
       nickname: '运动者',
       weeklyGoal: 4,
       focusSports: [...CORE_SPORTS],
+      sportOrder: [],
       customSports: [],
       joinedAt: Date.now(),
       onboarded: false,
@@ -191,6 +193,9 @@ function sanitizeWorkout(raw: unknown, customSports: readonly CustomSport[] = []
   if (typeof r.stroke === 'string' && VALID_STROKES.has(r.stroke)) {
     w.stroke = r.stroke as SwimStroke;
   }
+  if (sport === 'pullup' && (r.pullupType === 'pullup' || r.pullupType === 'muscleup')) {
+    w.pullupType = r.pullupType;
+  }
   const maxSpeed = finiteNonNeg(r.maxSpeed);
   if (maxSpeed && maxSpeed > 0) w.maxSpeed = Math.min(500, maxSpeed);
   const drop = finiteNonNeg(r.drop);
@@ -202,6 +207,14 @@ function sanitizeWorkout(raw: unknown, customSports: readonly CustomSport[] = []
   const updatedAt = finiteNonNeg(r.updatedAt);
   if (updatedAt !== undefined && updatedAt > 0) w.updatedAt = updatedAt;
   return w;
+}
+
+function normalizeSportOrder(order: readonly SportId[], allowed: Set<string>): SportId[] {
+  const out: SportId[] = [];
+  for (const id of order) {
+    if (typeof id === 'string' && allowed.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 function sanitizeProfile(raw: unknown, base: Profile): Profile {
@@ -222,10 +235,16 @@ function sanitizeProfile(raw: unknown, base: Profile): Profile {
   const focus = Array.isArray(r.focusSports)
     ? r.focusSports.filter(validSport)
     : base.focusSports.filter(validSport);
+  const orderAllowed = new Set<string>([...PRESET_SPORT_IDS, ...customIds]);
+  const rawOrder = Array.isArray(r.sportOrder)
+    ? r.sportOrder
+    : base.sportOrder.filter((id) => orderAllowed.has(id));
+  const sportOrder = normalizeSportOrder(rawOrder as SportId[], orderAllowed);
   return {
     nickname,
     weeklyGoal,
     focusSports: focus.length ? [...new Set(focus)] : [...CORE_SPORTS],
+    sportOrder,
     customSports,
     joinedAt:
       typeof r.joinedAt === 'number' && Number.isFinite(r.joinedAt) ? r.joinedAt : base.joinedAt,
@@ -393,6 +412,7 @@ export const actions = {
         nickname: input.nickname.trim().slice(0, 12) || '运动者',
         weeklyGoal: Math.min(7, Math.max(1, Math.round(input.weeklyGoal))),
         focusSports: input.focusSports.length ? input.focusSports : [...CORE_SPORTS],
+        sportOrder: [],
         customSports: state.profile.customSports ?? [],
         joinedAt: Date.now(),
         onboarded: true,
@@ -406,7 +426,9 @@ export const actions = {
   },
 
   updateProfile(
-    patch: Partial<Pick<Profile, 'nickname' | 'weeklyGoal' | 'focusSports' | 'customSports'>>,
+    patch: Partial<
+      Pick<Profile, 'nickname' | 'weeklyGoal' | 'focusSports' | 'customSports' | 'sportOrder'>
+    >,
   ) {
     const nextProfile: Profile = { ...state.profile, ...patch };
     if (patch.nickname !== undefined) {
@@ -415,7 +437,32 @@ export const actions = {
     if (patch.weeklyGoal !== undefined) {
       nextProfile.weeklyGoal = Math.min(7, Math.max(1, Math.round(patch.weeklyGoal)));
     }
+    if (patch.sportOrder !== undefined) {
+      const allowed = new Set<string>([
+        ...PRESET_SPORT_IDS,
+        ...(nextProfile.customSports ?? []).map((c) => c.id),
+      ]);
+      nextProfile.sportOrder = normalizeSportOrder(patch.sportOrder, allowed);
+    }
     setState({ ...state, profile: nextProfile, profileUpdatedAt: Date.now() });
+  },
+
+  /** 保存运动标签自定义排序（补全其余可选运动，仅保留有效项） */
+  setSportOrder(order: readonly SportId[]) {
+    const customSports = state.profile.customSports ?? [];
+    const allowed = new Set<string>([...PRESET_SPORT_IDS, ...customSports.map((c) => c.id)]);
+    const picked = normalizeSportOrder(order, allowed);
+    const complete = [
+      ...picked,
+      ...selectableSportIds(customSports).filter((id) => !picked.includes(id)),
+    ];
+    const prev = state.profile.sportOrder ?? [];
+    if (complete.length === prev.length && complete.every((id, i) => id === prev[i])) return;
+    setState({
+      ...state,
+      profile: { ...state.profile, sportOrder: complete },
+      profileUpdatedAt: Date.now(),
+    });
   },
 
   setAccount(account: AccountInfo | null) {
@@ -480,6 +527,7 @@ export const actions = {
         ...state.profile,
         customSports: existing.filter((s) => s.id !== id),
         focusSports: state.profile.focusSports.filter((s) => s !== id),
+        sportOrder: (state.profile.sportOrder ?? []).filter((s) => s !== id),
       },
       profileUpdatedAt: Date.now(),
     });

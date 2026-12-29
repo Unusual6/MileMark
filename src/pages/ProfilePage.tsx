@@ -107,8 +107,8 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
   const monthly = useMemo(() => buildMonthlySeries(workouts, 6, today), [workouts, today]);
 
   const visibleSports = useMemo(
-    () => visibleSportIds(customSports, workouts.map((w) => w.sport)),
-    [customSports, workouts],
+    () => visibleSportIds(customSports, workouts.map((w) => w.sport), profile.sportOrder),
+    [customSports, workouts, profile.sportOrder],
   );
 
   const donutData = useMemo(
@@ -241,6 +241,7 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
           nickname: '运动者',
           weeklyGoal: 4,
           focusSports: [...CORE_SPORTS],
+          sportOrder: [],
           customSports: [],
         });
         showToast('示例数据已清空，出发吧！');

@@ -41,6 +41,9 @@ export type SwimStroke = '自由泳' | '蛙泳' | '仰泳' | '蝶泳' | '混合'
 
 export const SWIM_STROKES: SwimStroke[] = ['自由泳', '蛙泳', '仰泳', '蝶泳', '混合'];
 
+/** 引体向上的动作类型：普通引体向上 / 双力臂 */
+export type PullupType = 'pullup' | 'muscleup';
+
 export interface Workout {
   id: string;
   sport: SportId;
@@ -56,6 +59,8 @@ export interface Workout {
   reps?: number;
   /** 游泳：泳姿 */
   stroke?: SwimStroke;
+  /** 引体向上：动作类型（缺省为普通引体向上） */
+  pullupType?: PullupType;
   /** 滑雪：单次最高速度 km/h */
   maxSpeed?: number;
   /** 滑雪：垂直落差 m */
@@ -77,6 +82,8 @@ export interface Profile {
   weeklyGoal: number;
   /** 常练项目，用于首页快捷入口排序 */
   focusSports: SportId[];
+  /** 运动标签的自定义排列顺序（空数组表示默认顺序） */
+  sportOrder: SportId[];
   /** 用户自定义运动类型 */
   customSports: CustomSport[];
   joinedAt: number;

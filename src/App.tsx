@@ -147,6 +147,7 @@ export default function App() {
             workouts={state.workouts}
             stats={stats}
             customSports={customSports}
+            sportOrder={state.profile.sportOrder}
             onOpenLog={openLog}
             onOpenDetail={setDetailId}
           />
@@ -178,6 +179,7 @@ export default function App() {
           initialSport={log.sport}
           editing={log.editing ?? null}
           customSports={customSports}
+          sportOrder={state.profile.sportOrder}
           onClose={() => setLog((prev) => ({ ...prev, open: false }))}
           onSaved={handleLogSaved}
         />

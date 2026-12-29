@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Trophy } from 'lucide-react';
 import { SportGlyph } from '../components/glyphs';
 import { WorkoutCard } from '../components/WorkoutCard';
 import { sportConfig, visibleSportIds } from '../data/sports';
@@ -12,6 +12,7 @@ import {
   weekdayShort,
 } from '../lib/date';
 import { formatInt } from '../lib/format';
+import { computePersonalBests } from '../lib/pb';
 import { groupByDate, groupByMonth, type OverallStats } from '../lib/stats';
 import type { CustomSport, SportId, Workout } from '../types';
 
@@ -19,6 +20,7 @@ interface Props {
   workouts: Workout[];
   stats: OverallStats;
   customSports?: readonly CustomSport[];
+  sportOrder?: readonly SportId[];
   onOpenLog: (sport?: SportId) => void;
   onOpenDetail: (id: string) => void;
 }
@@ -29,6 +31,7 @@ export function RecordsPage({
   workouts,
   stats,
   customSports = [],
+  sportOrder = [],
   onOpenLog,
   onOpenDetail,
 }: Props) {
@@ -37,8 +40,13 @@ export function RecordsPage({
   const yesterday = addDays(today, -1);
 
   const visibleSports = useMemo(
-    () => visibleSportIds(customSports, workouts.map((w) => w.sport)),
-    [customSports, workouts],
+    () => visibleSportIds(customSports, workouts.map((w) => w.sport), sportOrder),
+    [customSports, workouts, sportOrder],
+  );
+
+  const personalBests = useMemo(
+    () => computePersonalBests(workouts, customSports, filter === 'all' ? visibleSports : [filter]),
+    [customSports, filter, visibleSports, workouts],
   );
 
   const counts = useMemo(() => {
@@ -129,6 +137,62 @@ export function RecordsPage({
           })}
         </div>
       ) : null}
+
+      <section className="pb-panel" aria-label="个人最好成绩">
+        <div className="pb-panel-head">
+          <div>
+            <h2>个人最好成绩</h2>
+            <p>PB · Personal Best，记录每个项目的最佳瞬间</p>
+          </div>
+          <span className="pb-panel-icon" aria-hidden="true">
+            <Trophy size={17} />
+          </span>
+        </div>
+        <div className={`pb-scroll ${filter !== 'all' ? 'is-single' : ''}`}>
+          {personalBests.map((pb) => {
+            const cfg = sportConfig(pb.sport, customSports);
+            const [primary, ...rest] = pb.items;
+            return (
+              <article
+                key={pb.sport}
+                className={`pb-card ${pb.hasRecords ? '' : 'is-empty'}`}
+                style={
+                  {
+                    '--sc': cfg.color,
+                    '--sc-soft': cfg.soft,
+                    '--sc-border': cfg.border,
+                  } as CSSProperties
+                }
+              >
+                <header className="pb-card-head">
+                  <span className="pb-card-icon">
+                    <SportGlyph icon={cfg.icon} size={16} />
+                  </span>
+                  <span className="pb-card-sport">{cfg.name}</span>
+                  <span className="pb-tag">PB</span>
+                </header>
+                <div className="pb-main">
+                  <span className="pb-main-label">{primary.label}</span>
+                  <strong className="pb-main-value">{primary.value}</strong>
+                  <span className="pb-main-date">
+                    {primary.date ? `${formatMonthDay(primary.date)} 达成` : '暂无记录'}
+                  </span>
+                </div>
+                {rest.length > 0 ? (
+                  <ul className="pb-sub">
+                    {rest.map((item) => (
+                      <li key={item.key}>
+                        <span>{item.label}</span>
+                        <strong>{item.value}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      </section>
 
       {workouts.length === 0 ? (
         <EmptyRecords

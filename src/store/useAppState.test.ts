@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { todayKey } from '../lib/date';
 import { actions, getAppState, normalizeSyncedSnapshot } from './useAppState';
 
@@ -8,6 +8,7 @@ interface Snapshot {
     weeklyGoal: number;
     onboarded: boolean;
     isDemo: boolean;
+    sportOrder: string[];
     customSports: Array<{
       id: string;
       name: string;
@@ -17,7 +18,7 @@ interface Snapshot {
       createdAt: number;
     }>;
   };
-  workouts: Array<{ id: string; sport: string; distanceKm?: number; date: string }>;
+  workouts: Array<{ id: string; sport: string; distanceKm?: number; date: string; pullupType?: string }>;
   account: {
     provider: string;
     id: number | null;
@@ -323,6 +324,78 @@ describe('自定义运动类型', () => {
   });
 });
 
+describe('运动排序与双力臂', () => {
+  test('setSportOrder 校验去重、补全其余运动，同值不写入', () => {
+    const created = actions.addCustomSport({
+      name: '核心训练',
+      icon: 'dumbbell',
+      color: '#A78BFA',
+      metric: 'reps',
+    });
+    if (!created.ok) throw new Error('create failed');
+    const customId = created.sport.id;
+
+    actions.setSportOrder(['pullup', 'custom-invalid', 'pullup', 'run', customId]);
+    const expected = ['pullup', customId, 'swim', 'ski', 'hike'];
+    expect(snapshot().profile.sportOrder).toEqual(expected);
+
+    const before = getAppState().profileUpdatedAt;
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(before + 5000);
+    actions.setSportOrder(expected);
+    spy.mockRestore();
+    expect(getAppState().profileUpdatedAt).toBe(before);
+
+    // 再次调整会推进 profileUpdatedAt
+    actions.setSportOrder(['hike', 'pullup', customId]);
+    expect(snapshot().profile.sportOrder).toEqual(['hike', 'pullup', customId, 'swim', 'ski']);
+    expect(getAppState().profileUpdatedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  test('排序随导出导入保留，重新引导重置，删除自定义运动时同步移除', () => {
+    const created = actions.addCustomSport({
+      name: '核心训练',
+      icon: 'dumbbell',
+      color: '#A78BFA',
+      metric: 'reps',
+    });
+    if (!created.ok) throw new Error('create failed');
+    const customId = created.sport.id;
+    actions.setSportOrder(['pullup', customId]);
+    expect(snapshot().profile.sportOrder).toEqual(['pullup', customId, 'swim', 'ski', 'hike']);
+
+    const exported = JSON.parse(actions.exportJSON());
+    actions.setSportOrder([]);
+    expect(actions.importJSON(exported)).toEqual({ ok: true, imported: 0, skipped: 0 });
+    expect(snapshot().profile.sportOrder).toEqual(['pullup', customId, 'swim', 'ski', 'hike']);
+
+    expect(actions.removeCustomSport(customId)).toEqual({ ok: true });
+    expect(snapshot().profile.sportOrder).toEqual(['pullup', 'swim', 'ski', 'hike']);
+
+    actions.setSportOrder(['pullup']);
+    actions.completeOnboarding({ nickname: '测试者', weeklyGoal: 4, focusSports: ['swim'] });
+    expect(snapshot().profile.sportOrder).toEqual([]);
+  });
+
+  test('双力臂记录写入 pullupType 并随导出导入保留', () => {
+    const res = actions.addWorkout({
+      sport: 'pullup',
+      date: todayKey(),
+      reps: 5,
+      sets: 2,
+      durationMin: 12,
+      mood: 'push',
+      pullupType: 'muscleup',
+    });
+    expect(res.workout.pullupType).toBe('muscleup');
+    expect(snapshot().workouts[0].pullupType).toBe('muscleup');
+
+    const exported = JSON.parse(actions.exportJSON());
+    actions.clearWorkouts();
+    expect(actions.importJSON(exported)).toEqual({ ok: true, imported: 1, skipped: 0 });
+    expect(snapshot().workouts[0].pullupType).toBe('muscleup');
+  });
+});
+
 describe('账号信息（用户 ID 与头像）', () => {
   test('setAccount 保存、清空并随导出导入', () => {
     const account = {
@@ -508,6 +581,68 @@ describe('normalizeSyncedSnapshot', () => {
       avatarUrl: 'https://img.example/a.png',
       updatedAt: 999,
     });
+  });
+
+  test('云端排序与双力臂动作类型会被规范化', () => {
+    const snapshot = normalizeSyncedSnapshot({
+      profile: {
+        nickname: '云端',
+        weeklyGoal: 5,
+        joinedAt: 1000,
+        sportOrder: ['hike', 'pullup', 'bogus', 'hike', 'custom-core01'],
+        customSports: [
+          {
+            id: 'custom-core01',
+            name: '核心训练',
+            icon: 'dumbbell',
+            color: '#A78BFA',
+            metric: 'reps',
+            createdAt: 500,
+          },
+        ],
+      },
+      profileUpdatedAt: 2000,
+      workouts: [
+        {
+          id: 'p1',
+          sport: 'pullup',
+          date: '2026-12-01',
+          reps: 5,
+          sets: 2,
+          durationMin: 10,
+          mood: 'good',
+          pullupType: 'muscleup',
+          createdAt: 100,
+        },
+        {
+          id: 'p2',
+          sport: 'pullup',
+          date: '2026-12-02',
+          reps: 10,
+          sets: 3,
+          durationMin: 10,
+          mood: 'good',
+          pullupType: 'bogus',
+          createdAt: 100,
+        },
+        {
+          id: 's1',
+          sport: 'swim',
+          date: '2026-12-03',
+          distanceKm: 1,
+          durationMin: 30,
+          mood: 'good',
+          pullupType: 'muscleup',
+          createdAt: 100,
+        },
+      ],
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot!.profile.sportOrder).toEqual(['hike', 'pullup', 'custom-core01']);
+    const byId = new Map(snapshot!.workouts.map((w) => [w.id, w]));
+    expect(byId.get('p1')?.pullupType).toBe('muscleup');
+    expect(byId.get('p2')).not.toHaveProperty('pullupType');
+    expect(byId.get('s1')).not.toHaveProperty('pullupType');
   });
 
   test('非 https 头像与非法账号信息会被丢弃', () => {

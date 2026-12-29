@@ -57,6 +57,15 @@ function buildDemoWorkouts(today: string): Workout[] {
     mood: MoodId = 'good',
     note?: string,
   ) => push(offset, 'pullup', { reps, sets, durationMin: min, mood, note });
+  const muscleup = (
+    offset: number,
+    reps: number,
+    sets: number,
+    min: number,
+    mood: MoodId = 'push',
+    note?: string,
+  ) =>
+    push(offset, 'pullup', { reps, sets, durationMin: min, pullupType: 'muscleup', mood, note });
   const hike = (
     offset: number,
     km: number,
@@ -99,7 +108,7 @@ function buildDemoWorkouts(today: string): Workout[] {
   swim(22, 1000, 26, '混合', 'easy');
   hike(23, 12.6, 200, 900, 'good', '山顶风很大，视野却格外开阔');
   swim(24, 1500, 38, '自由泳', 'good');
-  pullup(25, 18, 3, 12, 'good', '每组 6 个，动作更稳了');
+  muscleup(25, 5, 3, 12, 'push', '第一次挑战双力臂，完成 5 个');
   core(26, 16, 4, 12, 'good');
   hike(27, 6.8, 95, 380, 'easy');
   pullup(28, 16, 4, 12, 'easy');
@@ -186,6 +195,7 @@ export function createDemoState(today = todayKey()): AppState {
       nickname: 'Alex',
       weeklyGoal: 4,
       focusSports: [...CORE_SPORTS],
+      sportOrder: [],
       customSports: [coreSport],
       joinedAt: joined,
       onboarded: true,

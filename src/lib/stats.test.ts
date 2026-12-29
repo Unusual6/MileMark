@@ -92,8 +92,10 @@ describe('computeStats', () => {
     expect(s.bySport.ski.totalDrop).toBe(3900);
 
     expect(s.bySport.pullup.sessions).toBe(19);
-    expect(s.bySport.pullup.totalReps).toBe(285);
+    expect(s.bySport.pullup.totalReps).toBe(272);
     expect(s.bySport.pullup.maxReps).toBe(18);
+    expect(s.bySport.pullup.totalMuscleUp).toBe(5);
+    expect(s.bySport.pullup.maxMuscleUp).toBe(5);
 
     expect(s.bySport.hike.sessions).toBe(12);
     expect(s.bySport.hike.distanceKm).toBeCloseTo(126.4, 5);
