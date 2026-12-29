@@ -937,6 +937,12 @@
   color: var(--brand);
 }
 
+.day-badge.day-pullup-total {
+  background: rgba(255, 200, 87, 0.12);
+  border: 1px solid rgba(255, 200, 87, 0.26);
+  color: #ffc857;
+}
+
 .day-rule {
   flex: 1;
   height: 1px;

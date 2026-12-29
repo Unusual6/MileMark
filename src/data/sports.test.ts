@@ -10,10 +10,12 @@ import {
   formatSportTotal,
   isBuiltinSport,
   isCustomSportId,
+  maxSetReps,
   repsUnit,
   selectableSportIds,
   sportConfig,
   visibleSportIds,
+  workoutCardMeta,
   workoutDetailItems,
   workoutTitle,
 } from './sports';
@@ -174,6 +176,42 @@ describe('自定义运动展示与计算', () => {
       label: '动作类型',
       value: '引体向上',
     });
+  });
+
+  test('引体按组明细：单组最多、卡片摘要与详情展示当日总量', () => {
+    const base = { id: 'w', date: '2026-12-29', durationMin: 10, mood: 'good' as const, createdAt: 1 };
+    const withSets: Workout = { ...base, sport: 'pullup', reps: 15, sets: 2, repSets: [8, 7] };
+    const legacy: Workout = { ...base, sport: 'pullup', reps: 10, sets: 3 };
+
+    expect(maxSetReps(withSets)).toBe(8);
+    expect(maxSetReps(legacy)).toBeCloseTo(10 / 3);
+    expect(maxSetReps({ ...base, sport: 'pullup', reps: 12 })).toBe(12);
+    expect(maxSetReps({ ...base, sport: 'pullup' })).toBeUndefined();
+
+    expect(workoutCardMeta(withSets)).toEqual(['2 组', '单组最多 8 个', '用时 10 分钟']);
+    expect(workoutCardMeta(legacy)).toEqual(['3 组', '每组约 3.3 个', '用时 10 分钟']);
+
+    const details = workoutDetailItems(withSets);
+    expect(details).toContainEqual({ label: '每组次数', value: '8 / 7 个' });
+    expect(details).toContainEqual({ label: '单组最多', value: '8 个' });
+    expect(details.some((i) => i.label === '当日总量')).toBe(false);
+    expect(workoutDetailItems(legacy)).toContainEqual({ label: '每组平均', value: '3.3 个' });
+
+    const sameDay: Workout = { ...base, id: 'w2', sport: 'pullup', reps: 6, sets: 2, repSets: [3, 3] };
+    const muscle: Workout = {
+      ...base,
+      id: 'w3',
+      sport: 'pullup',
+      reps: 5,
+      sets: 2,
+      repSets: [3, 2],
+      pullupType: 'muscleup',
+    };
+    const otherDay: Workout = { ...base, id: 'w4', date: '2026-12-28', sport: 'pullup', reps: 20, sets: 4 };
+    const all = [withSets, sameDay, muscle, otherDay];
+    expect(workoutDetailItems(withSets, [], all)).toContainEqual({ label: '当日总量', value: '21 个' });
+    expect(workoutDetailItems(sameDay, [], all)).toContainEqual({ label: '当日总量', value: '21 个' });
+    expect(workoutDetailItems(muscle, [], all)).toContainEqual({ label: '当日总量', value: '5 个' });
   });
 
   test('估算消耗：次数项目无时长时按次数估算，有则按时长计算', () => {

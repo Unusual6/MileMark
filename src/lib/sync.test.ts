@@ -291,6 +291,22 @@ describe('syncStatesEqual', () => {
     expect(syncStatesEqual(withNote, withoutNote)).toBe(false);
   });
 
+  test('引体每组明细变化时判定为不相等', () => {
+    const withSets = state({
+      workouts: [pullupWorkout('p1', { reps: 10, sets: 2, repSets: [6, 4] })],
+    });
+    const same = state({
+      workouts: [pullupWorkout('p1', { reps: 10, sets: 2, repSets: [6, 4] })],
+    });
+    const different = state({
+      workouts: [pullupWorkout('p1', { reps: 10, sets: 2, repSets: [5, 5] })],
+    });
+    const legacy = state({ workouts: [pullupWorkout('p1', { reps: 10, sets: 2 })] });
+    expect(syncStatesEqual(withSets, same)).toBe(true);
+    expect(syncStatesEqual(withSets, different)).toBe(false);
+    expect(syncStatesEqual(withSets, legacy)).toBe(false);
+  });
+
   test('运动排序与引体动作类型变化时判定为不相等', () => {
     const base = state({ profile: profile({ sportOrder: ['pullup', 'swim', 'ski', 'hike'] }) });
     expect(

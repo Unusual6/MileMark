@@ -70,6 +70,18 @@ export function RecordsPage({
     [filtered],
   );
 
+  const pullupDayTotals = useMemo(() => {
+    const map = new Map<string, { pullup: number; muscleup: number }>();
+    for (const w of filtered) {
+      if (w.sport !== 'pullup' || !w.reps) continue;
+      const item = map.get(w.date) ?? { pullup: 0, muscleup: 0 };
+      if (w.pullupType === 'muscleup') item.muscleup += w.reps;
+      else item.pullup += w.reps;
+      map.set(w.date, item);
+    }
+    return map;
+  }, [filtered]);
+
   return (
     <div className="page records-page">
       <header className="page-head">
@@ -216,28 +228,41 @@ export function RecordsPage({
                 <h2>{formatMonthTitle(section.month)}</h2>
                 <span>{section.total} 次打卡</span>
               </div>
-              {section.days.map((day) => (
-                <div className="day-group" key={day.date}>
-                  <div className="day-label">
-                    <span className="day-label-date">
-                      {formatMonthDay(day.date)} {weekdayShort(day.date)}
-                    </span>
-                    {day.date === today ? <span className="day-badge is-today">今天</span> : null}
-                    {day.date === yesterday ? <span className="day-badge">昨天</span> : null}
-                    <span className="day-rule" aria-hidden="true" />
+              {section.days.map((day) => {
+                const pullupDay = pullupDayTotals.get(day.date);
+                return (
+                  <div className="day-group" key={day.date}>
+                    <div className="day-label">
+                      <span className="day-label-date">
+                        {formatMonthDay(day.date)} {weekdayShort(day.date)}
+                      </span>
+                      {day.date === today ? <span className="day-badge is-today">今天</span> : null}
+                      {day.date === yesterday ? <span className="day-badge">昨天</span> : null}
+                      {pullupDay && pullupDay.pullup > 0 ? (
+                        <span className="day-badge day-pullup-total">
+                          引体总量 {formatInt(pullupDay.pullup)} 个
+                        </span>
+                      ) : null}
+                      {pullupDay && pullupDay.muscleup > 0 ? (
+                        <span className="day-badge day-pullup-total">
+                          双力臂 {formatInt(pullupDay.muscleup)} 个
+                        </span>
+                      ) : null}
+                      <span className="day-rule" aria-hidden="true" />
+                    </div>
+                    <div className="workout-list">
+                      {day.workouts.map((w) => (
+                        <WorkoutCard
+                          key={w.id}
+                          workout={w}
+                          customSports={customSports}
+                          onClick={() => onOpenDetail(w.id)}
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="workout-list">
-                    {day.workouts.map((w) => (
-                      <WorkoutCard
-                        key={w.id}
-                        workout={w}
-                        customSports={customSports}
-                        onClick={() => onOpenDetail(w.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </section>
           ))}
         </div>

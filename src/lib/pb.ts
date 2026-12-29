@@ -1,4 +1,4 @@
-import { repsUnit, selectableSportIds, sportConfig } from '../data/sports';
+import { maxSetReps, repsUnit, selectableSportIds, sportConfig } from '../data/sports';
 import type { CustomSport, SportId, Workout } from '../types';
 import { formatDuration } from './date';
 import { avgSpeedKmh, formatInt, formatPace, pacePer100m, pacePerKm, trimNum } from './format';
@@ -60,6 +60,26 @@ function kmText(v: number): string {
   return `${trimNum(v, 2)} km`;
 }
 
+function repsText(v: number): string {
+  return `${Number.isInteger(v) ? formatInt(v) : trimNum(v, 1)} 个`;
+}
+
+/** 同一天同一类引体的总容量最大值（当天多次记录合并计算，平手取更早日期） */
+function bestDayVolume(workouts: readonly Workout[]): Best | null {
+  const totals = new Map<string, number>();
+  for (const w of workouts) {
+    if (!w.reps || w.reps <= 0) continue;
+    totals.set(w.date, (totals.get(w.date) ?? 0) + w.reps);
+  }
+  let best: Best | null = null;
+  for (const [date, value] of totals) {
+    if (!best || value > best.value || (value === best.value && date < best.date)) {
+      best = { value, date };
+    }
+  }
+  return best;
+}
+
 function distanceItem(workouts: readonly Workout[], key = 'distance'): PersonalBestItem {
   return pbItem(key, '最远距离', better(workouts, (w) => w.distanceKm, 'max'), kmText);
 }
@@ -119,24 +139,10 @@ function buildSportPB(
       const normal = workouts.filter((w) => w.pullupType !== 'muscleup');
       const muscleUp = workouts.filter((w) => w.pullupType === 'muscleup');
       items.push(
-        pbItem(
-          'maxReps',
-          '单次最多',
-          better(normal, (w) => w.reps, 'max'),
-          (v) => `${formatInt(v)} 个`,
-        ),
-        pbItem(
-          'maxSetReps',
-          '每组最多',
-          better(normal, (w) => (w.sets && w.reps ? w.reps / w.sets : undefined), 'max'),
-          (v) => `${trimNum(v, 1)} 个`,
-        ),
-        pbItem(
-          'muscleUp',
-          '双力臂最多',
-          better(muscleUp, (w) => w.reps, 'max'),
-          (v) => `${formatInt(v)} 个`,
-        ),
+        pbItem('dayVolume', '当天总容量', bestDayVolume(normal), repsText),
+        pbItem('maxSet', '单组最多', better(normal, maxSetReps, 'max'), repsText),
+        pbItem('muscleUpDayVolume', '双力臂当天总容量', bestDayVolume(muscleUp), repsText),
+        pbItem('muscleUpMaxSet', '双力臂单组', better(muscleUp, maxSetReps, 'max'), repsText),
       );
       break;
     }

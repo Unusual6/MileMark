@@ -55,8 +55,10 @@ export interface Workout {
   distanceKm?: number;
   /** 组数（按次数记录的项目） */
   sets?: number;
-  /** 总次数（引体向上为总个数） */
+  /** 总次数（引体向上为当日总量/各组之和） */
   reps?: number;
+  /** 引体向上：每组完成的次数（按组输入，reps 为各组之和） */
+  repSets?: number[];
   /** 游泳：泳姿 */
   stroke?: SwimStroke;
   /** 引体向上：动作类型（缺省为普通引体向上） */

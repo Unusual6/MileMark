@@ -6,6 +6,13 @@ type Draft = Omit<Workout, 'id' | 'date' | 'createdAt'> & { offset: number };
 
 const DEMO_CUSTOM_SPORT_ID = 'custom-core01';
 
+function splitRepSets(reps: number, sets: number): number[] {
+  const count = Math.max(1, sets);
+  const base = Math.floor(reps / count);
+  const rest = reps - base * count;
+  return Array.from({ length: count }, (_, i) => Math.max(1, base + (i < rest ? 1 : 0)));
+}
+
 function buildDemoWorkouts(today: string): Workout[] {
   const drafts: Draft[] = [];
   const push = (
@@ -56,7 +63,15 @@ function buildDemoWorkouts(today: string): Workout[] {
     min: number,
     mood: MoodId = 'good',
     note?: string,
-  ) => push(offset, 'pullup', { reps, sets, durationMin: min, mood, note });
+  ) =>
+    push(offset, 'pullup', {
+      reps,
+      sets,
+      repSets: splitRepSets(reps, sets),
+      durationMin: min,
+      mood,
+      note,
+    });
   const muscleup = (
     offset: number,
     reps: number,
@@ -65,7 +80,15 @@ function buildDemoWorkouts(today: string): Workout[] {
     mood: MoodId = 'push',
     note?: string,
   ) =>
-    push(offset, 'pullup', { reps, sets, durationMin: min, pullupType: 'muscleup', mood, note });
+    push(offset, 'pullup', {
+      reps,
+      sets,
+      repSets: splitRepSets(reps, sets),
+      durationMin: min,
+      pullupType: 'muscleup',
+      mood,
+      note,
+    });
   const hike = (
     offset: number,
     km: number,

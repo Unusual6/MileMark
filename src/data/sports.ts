@@ -299,6 +299,14 @@ export function repsUnit(sport: SportId): string {
   return sport === 'pullup' ? '个' : '次';
 }
 
+/** 引体单组最大次数：优先取每组明细，旧记录回退为总次数/组数平均 */
+export function maxSetReps(w: Workout): number | undefined {
+  if (w.repSets && w.repSets.length > 0) return Math.max(...w.repSets);
+  if (w.sets && w.reps) return w.reps / w.sets;
+  if (w.reps && w.reps > 0) return w.reps;
+  return undefined;
+}
+
 export interface MoodMeta {
   id: MoodId;
   label: string;
@@ -409,7 +417,12 @@ export function workoutCardMeta(w: Workout, customSports: readonly CustomSport[]
     }
     case 'pullup': {
       if (w.sets) items.push(`${w.sets} 组`);
-      if (w.sets && w.reps) items.push(`每组约 ${trimNum(w.reps / w.sets, 1)} 个`);
+      const bestSet = maxSetReps(w);
+      if (w.repSets && w.repSets.length > 0 && bestSet !== undefined) {
+        items.push(`单组最多 ${formatInt(bestSet)} 个`);
+      } else if (w.sets && w.reps) {
+        items.push(`每组约 ${trimNum(w.reps / w.sets, 1)} 个`);
+      }
       if (w.durationMin > 0) items.push(`用时 ${formatDuration(w.durationMin)}`);
       break;
     }
@@ -455,6 +468,7 @@ export interface DetailItem {
 export function workoutDetailItems(
   w: Workout,
   customSports: readonly CustomSport[] = [],
+  allWorkouts?: readonly Workout[],
 ): DetailItem[] {
   const items: DetailItem[] = [];
   const kcal = estimateCalories(w, customSports);
@@ -489,8 +503,26 @@ export function workoutDetailItems(
         value: w.pullupType === 'muscleup' ? '双力臂' : '引体向上',
       });
       if (w.sets) items.push({ label: '完成组数', value: `${w.sets} 组` });
-      if (w.sets && w.reps) {
+      const bestSet = maxSetReps(w);
+      if (w.repSets && w.repSets.length > 0) {
+        items.push({
+          label: '每组次数',
+          value: `${w.repSets.map(formatInt).join(' / ')} 个`,
+        });
+        if (bestSet !== undefined) {
+          items.push({ label: '单组最多', value: `${formatInt(bestSet)} 个` });
+        }
+      } else if (w.sets && w.reps) {
         items.push({ label: '每组平均', value: `${trimNum(w.reps / w.sets, 1)} 个` });
+      }
+      if (allWorkouts) {
+        const variant = w.pullupType === 'muscleup' ? 'muscleup' : 'pullup';
+        const dayTotal = allWorkouts.reduce((sum, x) => {
+          if (x.sport !== 'pullup' || x.date !== w.date) return sum;
+          const xVariant = x.pullupType === 'muscleup' ? 'muscleup' : 'pullup';
+          return xVariant === variant ? sum + (x.reps ?? 0) : sum;
+        }, 0);
+        if (dayTotal > 0) items.push({ label: '当日总量', value: `${formatInt(dayTotal)} 个` });
       }
       if (w.durationMin > 0) items.push({ label: '训练时长', value: formatDuration(w.durationMin) });
       break;

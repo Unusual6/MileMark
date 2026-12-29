@@ -86,13 +86,15 @@ describe('个人最好成绩（PB）', () => {
 
     const pullup = byId.get('pullup')!;
     expect(pullup.items.map((i) => [i.label, i.value])).toEqual([
-      ['单次最多', '18 个'],
-      ['每组最多', '5.3 个'],
-      ['双力臂最多', '5 个'],
+      ['当天总容量', '18 个'],
+      ['单组最多', '6 个'],
+      ['双力臂当天总容量', '5 个'],
+      ['双力臂单组', '2 个'],
     ]);
     expect(pullup.items[0].date).toBe('2026-12-14');
     expect(pullup.items[1].date).toBe('2026-10-14');
     expect(pullup.items[2].date).toBe('2026-12-04');
+    expect(pullup.items[3].date).toBe('2026-12-04');
 
     const hike = byId.get('hike')!;
     expect(hike.items.map((i) => [i.label, i.value])).toEqual([
@@ -155,10 +157,16 @@ describe('个人最好成绩（PB）', () => {
     expect(byId.get('cycle')!.items.map((i) => i.value)).toEqual(['20 km', '600 m', '1 小时']);
   });
 
-  test('双力臂与普通引体分开统计，平手取更早日期', () => {
+  test('引体 PB 分为单组最多与当天总容量，分开统计双力臂', () => {
     const workouts: Workout[] = [
-      workout({ sport: 'pullup', date: '2026-12-10', reps: 12, sets: 3, durationMin: 10 }),
-      workout({ sport: 'pullup', date: '2026-12-02', reps: 12, sets: 4, durationMin: 12 }),
+      // 同一天两次普通引体，当天总容量 10 + 6 = 16
+      workout({ sport: 'pullup', date: '2026-12-10', reps: 10, sets: 2, repSets: [6, 4], durationMin: 10 }),
+      workout({ sport: 'pullup', date: '2026-12-10', reps: 6, sets: 2, repSets: [4, 2], durationMin: 6 }),
+      // 单组最多 8 个，当日总量 15
+      workout({ sport: 'pullup', date: '2026-12-02', reps: 15, sets: 2, repSets: [8, 7], durationMin: 12 }),
+      // 旧记录（无 repSets）：按 18/3 = 6 个/组估算，当日总量 18 最高
+      workout({ sport: 'pullup', date: '2026-12-05', reps: 18, sets: 3, durationMin: 14 }),
+      // 双力臂单独统计
       workout({
         sport: 'pullup',
         date: '2026-12-06',
@@ -166,34 +174,47 @@ describe('个人最好成绩（PB）', () => {
         sets: 2,
         durationMin: 8,
         pullupType: 'muscleup',
+        repSets: [3, 1],
       }),
       workout({
         sport: 'pullup',
         date: '2026-12-08',
-        reps: 6,
+        reps: 7,
         sets: 2,
         durationMin: 8,
         pullupType: 'muscleup',
+        repSets: [4, 3],
       }),
     ];
     const pb = computeSportPersonalBest('pullup', workouts);
     expect(pb.hasRecords).toBe(true);
-    expect(pb.sessions).toBe(4);
-    const [maxReps, maxSet, muscleUp] = pb.items;
-    // 同为 12 个时取更早的 12-02
-    expect(maxReps).toEqual({
-      key: 'maxReps',
-      label: '单次最多',
-      value: '12 个',
-      date: '2026-12-02',
+    expect(pb.sessions).toBe(6);
+    expect(pb.items).toEqual([
+      { key: 'dayVolume', label: '当天总容量', value: '18 个', date: '2026-12-05' },
+      { key: 'maxSet', label: '单组最多', value: '8 个', date: '2026-12-02' },
+      { key: 'muscleUpDayVolume', label: '双力臂当天总容量', value: '7 个', date: '2026-12-08' },
+      { key: 'muscleUpMaxSet', label: '双力臂单组', value: '4 个', date: '2026-12-08' },
+    ]);
+  });
+
+  test('旧引体记录没有每组明细时按平均值估算单组，平手取更早日期', () => {
+    const workouts: Workout[] = [
+      workout({ sport: 'pullup', date: '2026-12-02', reps: 12, sets: 4, durationMin: 10 }),
+      workout({ sport: 'pullup', date: '2026-12-01', reps: 15, sets: 3, durationMin: 10 }),
+      workout({ sport: 'pullup', date: '2026-12-03', reps: 10, sets: 2, durationMin: 10 }),
+    ];
+    const pb = computeSportPersonalBest('pullup', workouts);
+    expect(pb.items[0]).toEqual({
+      key: 'dayVolume',
+      label: '当天总容量',
+      value: '15 个',
+      date: '2026-12-01',
     });
-    expect(maxSet.value).toBe('4 个');
-    expect(maxSet.date).toBe('2026-12-10');
-    expect(muscleUp).toEqual({
-      key: 'muscleUp',
-      label: '双力臂最多',
-      value: '6 个',
-      date: '2026-12-08',
+    expect(pb.items[1]).toEqual({
+      key: 'maxSet',
+      label: '单组最多',
+      value: '5 个',
+      date: '2026-12-01',
     });
   });
 
@@ -206,11 +227,13 @@ describe('个人最好成绩（PB）', () => {
         sets: 2,
         durationMin: 8,
         pullupType: 'muscleup',
+        repSets: [2, 1],
       }),
     ];
     const pb = computeSportPersonalBest('pullup', workouts);
     expect(pb.items[0].value).toBe('—');
     expect(pb.items[1].value).toBe('—');
     expect(pb.items[2].value).toBe('3 个');
+    expect(pb.items[3].value).toBe('2 个');
   });
 });

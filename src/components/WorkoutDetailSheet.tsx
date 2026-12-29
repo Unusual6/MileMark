@@ -15,6 +15,7 @@ import { Sheet } from './Sheet';
 interface Props {
   workout: Workout;
   customSports?: readonly CustomSport[];
+  workouts?: readonly Workout[];
   onClose: () => void;
   onEdit: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
@@ -23,6 +24,7 @@ interface Props {
 export function WorkoutDetailSheet({
   workout,
   customSports = [],
+  workouts = [],
   onClose,
   onEdit,
   onDelete,
@@ -30,7 +32,7 @@ export function WorkoutDetailSheet({
   const sport = sportConfig(workout.sport, customSports);
   const primary = primaryMetric(workout, customSports);
   const mood = moodMeta(workout.mood);
-  const items = workoutDetailItems(workout, customSports);
+  const items = workoutDetailItems(workout, customSports, workouts);
   const style = {
     '--c': sport.color,
     '--c-soft': sport.soft,

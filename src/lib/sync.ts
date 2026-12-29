@@ -96,6 +96,7 @@ function canonicalWorkout(workout: Workout): Record<string, unknown> {
   if (workout.distanceKm !== undefined) out.distanceKm = workout.distanceKm;
   if (workout.sets !== undefined) out.sets = workout.sets;
   if (workout.reps !== undefined) out.reps = workout.reps;
+  if (workout.repSets !== undefined) out.repSets = [...workout.repSets];
   if (workout.stroke !== undefined) out.stroke = workout.stroke;
   if (workout.pullupType !== undefined) out.pullupType = workout.pullupType;
   if (workout.maxSpeed !== undefined) out.maxSpeed = workout.maxSpeed;

@@ -18,7 +18,16 @@ interface Snapshot {
       createdAt: number;
     }>;
   };
-  workouts: Array<{ id: string; sport: string; distanceKm?: number; date: string; pullupType?: string }>;
+  workouts: Array<{
+    id: string;
+    sport: string;
+    distanceKm?: number;
+    date: string;
+    pullupType?: string;
+    reps?: number;
+    sets?: number;
+    repSets?: number[];
+  }>;
   account: {
     provider: string;
     id: number | null;
@@ -376,6 +385,31 @@ describe('运动排序与双力臂', () => {
     expect(snapshot().profile.sportOrder).toEqual([]);
   });
 
+  test('引体每组明细随导出导入保留，并自动派生总次数与组数', () => {
+    const res = actions.addWorkout({
+      sport: 'pullup',
+      date: todayKey(),
+      reps: 10,
+      sets: 2,
+      repSets: [6, 4],
+      durationMin: 12,
+      mood: 'push',
+    });
+    expect(res.workout.repSets).toEqual([6, 4]);
+    expect(snapshot().workouts[0].repSets).toEqual([6, 4]);
+
+    const exported = JSON.parse(actions.exportJSON());
+    actions.clearWorkouts();
+    // 导入时忽略非法明细项，并由明细重新派生 reps/sets
+    exported.workouts[0].repSets = [6, 4, 0, 'bad'];
+    exported.workouts[0].reps = 999;
+    exported.workouts[0].sets = 9;
+    expect(actions.importJSON(exported)).toEqual({ ok: true, imported: 1, skipped: 0 });
+    expect(snapshot().workouts[0].repSets).toEqual([6, 4]);
+    expect(snapshot().workouts[0].reps).toBe(10);
+    expect(snapshot().workouts[0].sets).toBe(2);
+  });
+
   test('双力臂记录写入 pullupType 并随导出导入保留', () => {
     const res = actions.addWorkout({
       sport: 'pullup',
@@ -643,6 +677,63 @@ describe('normalizeSyncedSnapshot', () => {
     expect(byId.get('p1')?.pullupType).toBe('muscleup');
     expect(byId.get('p2')).not.toHaveProperty('pullupType');
     expect(byId.get('s1')).not.toHaveProperty('pullupType');
+  });
+
+  test('引体每组明细会被规范化并派生总次数与组数', () => {
+    const snapshot = normalizeSyncedSnapshot({
+      profile: { joinedAt: 1 },
+      profileUpdatedAt: 1000,
+      workouts: [
+        {
+          id: 'p1',
+          sport: 'pullup',
+          date: '2026-12-01',
+          reps: 999,
+          sets: 9,
+          repSets: [6, 4, 0, -1, 'bad', 2.4, 3000],
+          durationMin: 10,
+          mood: 'good',
+          createdAt: 100,
+        },
+        {
+          id: 'p2',
+          sport: 'pullup',
+          date: '2026-12-02',
+          reps: 12,
+          sets: 3,
+          repSets: ['bad', 0],
+          durationMin: 10,
+          mood: 'good',
+          createdAt: 100,
+        },
+        {
+          id: 'c1',
+          sport: 'custom-core01',
+          date: '2026-12-03',
+          reps: 10,
+          sets: 2,
+          repSets: [5, 5],
+          durationMin: 10,
+          mood: 'good',
+          createdAt: 100,
+        },
+      ],
+      deletions: {},
+    });
+    expect(snapshot).not.toBeNull();
+    const byId = new Map(snapshot!.workouts.map((w) => [w.id, w]));
+    // 非正/非法项被忽略，单组上限 2000，总次数与组数由明细派生
+    expect(byId.get('p1')?.repSets).toEqual([6, 4, 2, 2000]);
+    expect(byId.get('p1')?.reps).toBe(2012);
+    expect(byId.get('p1')?.sets).toBe(4);
+    // 明细全部非法时回退到 reps/sets
+    expect(byId.get('p2')).not.toHaveProperty('repSets');
+    expect(byId.get('p2')?.reps).toBe(12);
+    expect(byId.get('p2')?.sets).toBe(3);
+    // 非引体运动不保留每组明细
+    expect(byId.get('c1')).not.toHaveProperty('repSets');
+    expect(byId.get('c1')?.reps).toBe(10);
+    expect(byId.get('c1')?.sets).toBe(2);
   });
 
   test('非 https 头像与非法账号信息会被丢弃', () => {

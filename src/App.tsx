@@ -180,6 +180,7 @@ export default function App() {
           editing={log.editing ?? null}
           customSports={customSports}
           sportOrder={state.profile.sportOrder}
+          workouts={state.workouts}
           onClose={() => setLog((prev) => ({ ...prev, open: false }))}
           onSaved={handleLogSaved}
         />
@@ -189,6 +190,7 @@ export default function App() {
         <WorkoutDetailSheet
           workout={detailWorkout}
           customSports={customSports}
+          workouts={state.workouts}
           onClose={() => setDetailId(null)}
           onEdit={handleEdit}
           onDelete={handleDelete}

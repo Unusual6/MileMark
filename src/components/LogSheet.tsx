@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Activity, CalendarDays, Check, GripVertical, Plus } from 'lucide-react';
+import { Activity, CalendarDays, Check, GripVertical, Plus, X } from 'lucide-react';
 import type { BadgeStatus } from '../data/badges';
 import {
   MOODS,
@@ -48,6 +48,7 @@ interface Props {
   editing?: Workout | null;
   customSports?: readonly CustomSport[];
   sportOrder?: readonly SportId[];
+  workouts?: readonly Workout[];
   onClose: () => void;
   onSaved: (payload: { mode: 'add' | 'edit'; workout: Workout; newBadges: BadgeStatus[] }) => void;
 }
@@ -76,11 +77,29 @@ function optionalFloat(s: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : undefined;
 }
 
+function splitRepsToSets(reps: number, sets: number): number[] {
+  const count = sets > 0 ? sets : 1;
+  const base = Math.floor(reps / count);
+  const rest = reps - base * count;
+  return Array.from({ length: count }, (_, i) => Math.max(1, base + (i < rest ? 1 : 0)));
+}
+
+function initialSetReps(editing: Workout | null): string[] {
+  if (editing && editing.sport === 'pullup') {
+    if (editing.repSets && editing.repSets.length > 0) return editing.repSets.map(String);
+    if (editing.reps && editing.reps > 0) {
+      return splitRepsToSets(editing.reps, editing.sets ?? 1).map(String);
+    }
+  }
+  return ['', '', ''];
+}
+
 export function LogSheet({
   initialSport,
   editing = null,
   customSports = [],
   sportOrder = [],
+  workouts = [],
   onClose,
   onSaved,
 }: Props) {
@@ -111,6 +130,7 @@ export function LogSheet({
   const [setsStr, setSetsStr] = useState(editing?.sets ? String(editing.sets) : '');
   const [stroke, setStroke] = useState<SwimStroke>(editing?.stroke ?? '自由泳');
   const [pullupType, setPullupType] = useState<PullupType>(editing?.pullupType ?? 'pullup');
+  const [setReps, setSetReps] = useState<string[]>(() => initialSetReps(editing));
   const [maxSpeedStr, setMaxSpeedStr] = useState(
     editing?.maxSpeed ? inputNumberString(editing.maxSpeed, 1) : '',
   );
@@ -150,14 +170,39 @@ export function LogSheet({
     return [30, 45, 60, 90];
   }, [isPullup, isSki, isSwim, metric]);
 
+  const pullupSetValues = useMemo(
+    () =>
+      setReps
+        .map((s) => (s.trim() ? toNum(s) : Number.NaN))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    [setReps],
+  );
+  const pullupTotal = pullupSetValues.reduce((sum, n) => sum + n, 0);
+  const pullupDayExisting = useMemo(
+    () =>
+      workouts.reduce((sum, w) => {
+        if (w.id === editing?.id) return sum;
+        if (w.sport !== 'pullup' || w.date !== date) return sum;
+        const variant = w.pullupType === 'muscleup' ? 'muscleup' : 'pullup';
+        return variant === pullupType ? sum + (w.reps ?? 0) : sum;
+      }, 0),
+    [date, editing?.id, pullupType, workouts],
+  );
+  const pullupDayTotal = pullupDayExisting + pullupTotal;
+
   const preview = useMemo<string[] | null>(() => {
     const dur = toNum(durationStr);
     if (metric === 'reps') {
-      const reps = toNum(repsStr);
-      const sets = toNum(setsStr);
+      const reps = isPullup ? pullupTotal : toNum(repsStr);
+      const sets = isPullup ? pullupSetValues.length : toNum(setsStr);
       if (!(reps > 0)) return null;
       const items: string[] = [];
-      if (sets > 0) items.push(`每组平均 ${trimNum(reps / sets, 1)} ${repsUnit(sport)}`);
+      if (isPullup) {
+        items.push(`共 ${formatInt(reps)} 个（${sets} 组）`);
+        items.push(`单组最多 ${formatInt(Math.max(...pullupSetValues))} 个`);
+      } else if (sets > 0) {
+        items.push(`每组平均 ${trimNum(reps / sets, 1)} ${repsUnit(sport)}`);
+      }
       const kcal = estimateCalories(
         {
           id: 'preview',
@@ -195,7 +240,22 @@ export function LogSheet({
     );
     items.push(`约消耗 ${formatInt(kcal)} 千卡`);
     return items;
-  }, [customSports, date, distanceStr, durationStr, isHike, isSwim, metric, mood, repsStr, setsStr, sport]);
+  }, [
+    customSports,
+    date,
+    distanceStr,
+    durationStr,
+    isHike,
+    isPullup,
+    isSwim,
+    metric,
+    mood,
+    pullupSetValues,
+    pullupTotal,
+    repsStr,
+    setsStr,
+    sport,
+  ]);
 
   function clearError(key: string) {
     setErrors((prev) => {
@@ -220,6 +280,7 @@ export function LogSheet({
     setElevationStr('');
     setStroke('自由泳');
     setPullupType('pullup');
+    setSetReps(['', '', '']);
     setErrors({});
   }
 
@@ -312,26 +373,46 @@ export function LogSheet({
     else if (date > today) errs.date = '训练日期不能晚于今天';
 
     const dur = toNum(durationStr);
+    let pullupGroups: number[] = [];
     if (metric === 'reps') {
-      const reps = toNum(repsStr);
-      const sets = toNum(setsStr);
-      if (!repsStr || !(reps > 0)) {
-        errs.reps = isPullup
-          ? pullupType === 'muscleup'
-            ? '请输入完成的双力臂次数'
-            : '请输入完成的引体次数'
-          : '请输入完成的总次数';
-      } else if (reps > 2000) {
-        errs.reps = isPullup ? '单次次数不能超过 2000 个' : '单次次数不能超过 2000 次';
-      }
       if (isPullup) {
-        if (!setsStr || !(sets > 0)) errs.sets = '请输入完成组数';
-        else if (sets > 200) errs.sets = '组数不能超过 200 组';
-        else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
-      } else if (setsStr) {
-        if (!(sets > 0)) errs.sets = '请输入有效的组数';
-        else if (sets > 200) errs.sets = '组数不能超过 200 组';
-        else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
+        let rowError: string | undefined;
+        for (let i = 0; i < setReps.length; i += 1) {
+          const raw = setReps[i].trim();
+          if (!raw) continue;
+          const n = toNum(raw);
+          if (!(n > 0)) {
+            rowError = `第 ${i + 1} 组次数需大于 0`;
+            break;
+          }
+          if (n > 2000) {
+            rowError = '单组次数不能超过 2000 个';
+            break;
+          }
+          pullupGroups.push(Math.round(n));
+        }
+        if (rowError) errs.reps = rowError;
+        else if (pullupGroups.length === 0) {
+          errs.reps =
+            pullupType === 'muscleup' ? '请至少填写一组双力臂次数' : '请至少填写一组引体次数';
+        } else if (pullupGroups.length > 200) {
+          errs.reps = '组数不能超过 200 组';
+        } else if (pullupGroups.reduce((sum, n) => sum + n, 0) > 2000) {
+          errs.reps = '当日总量不能超过 2000 个';
+        }
+      } else {
+        const reps = toNum(repsStr);
+        const sets = toNum(setsStr);
+        if (!repsStr || !(reps > 0)) {
+          errs.reps = '请输入完成的总次数';
+        } else if (reps > 2000) {
+          errs.reps = '单次次数不能超过 2000 次';
+        }
+        if (setsStr) {
+          if (!(sets > 0)) errs.sets = '请输入有效的组数';
+          else if (sets > 200) errs.sets = '组数不能超过 200 组';
+          else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
+        }
       }
       if (durationStr) {
         if (!(dur > 0)) errs.duration = '请输入有效的训练时长';
@@ -389,13 +470,22 @@ export function LogSheet({
 
     let input: WorkoutInput;
     if (metric === 'reps') {
-      const setsVal = optionalInt(setsStr);
-      input = {
-        ...base,
-        reps: Math.round(toNum(repsStr)),
-        ...(setsVal !== undefined ? { sets: setsVal } : {}),
-        ...(isPullup && pullupType === 'muscleup' ? { pullupType: 'muscleup' as const } : {}),
-      };
+      if (isPullup) {
+        input = {
+          ...base,
+          reps: pullupGroups.reduce((sum, n) => sum + n, 0),
+          sets: pullupGroups.length,
+          repSets: pullupGroups,
+          ...(pullupType === 'muscleup' ? { pullupType: 'muscleup' as const } : {}),
+        };
+      } else {
+        const setsVal = optionalInt(setsStr);
+        input = {
+          ...base,
+          reps: Math.round(toNum(repsStr)),
+          ...(setsVal !== undefined ? { sets: setsVal } : {}),
+        };
+      }
     } else if (metric === 'duration') {
       input = base;
     } else if (isSki) {
@@ -438,7 +528,7 @@ export function LogSheet({
   const emptyHint =
     metric === 'reps'
       ? isPullup
-        ? '填写次数与组数，自动计算每组平均与消耗'
+        ? '按组填写次数，自动汇总本次与当日总量'
         : '填写次数（可选组数），自动计算每组平均与消耗'
       : metric === 'duration'
         ? '填写训练时长，自动估算消耗'
@@ -624,7 +714,66 @@ export function LogSheet({
           </div>
         ) : null}
 
-        {metric === 'reps' ? (
+        {isPullup ? (
+          <div className="field" id="field-reps">
+            <span className="field-label">
+              每组次数 <span className="req">必填</span>
+            </span>
+            <div className="set-list">
+              {setReps.map((val, idx) => (
+                <div className="set-row" key={idx}>
+                  <span className="set-index">第 {idx + 1} 组</span>
+                  <div className={`num-input ${errors.reps ? 'has-error' : ''}`}>
+                    <input
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="0"
+                      aria-label={`第 ${idx + 1} 组次数`}
+                      value={val}
+                      onChange={(e) => {
+                        const next = [...setReps];
+                        next[idx] = cleanIntInput(e.target.value);
+                        setSetReps(next);
+                        clearError('reps');
+                      }}
+                    />
+                    <span className="unit">个</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="set-remove"
+                    aria-label={`删除第 ${idx + 1} 组`}
+                    disabled={setReps.length <= 1}
+                    onClick={() => {
+                      setSetReps((prev) => prev.filter((_, i) => i !== idx));
+                      clearError('reps');
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="set-foot">
+              <button
+                type="button"
+                className="set-add"
+                onClick={() => {
+                  setSetReps((prev) => [...prev, '']);
+                  clearError('reps');
+                }}
+              >
+                <Plus size={15} />
+                添加一组
+              </button>
+              <span className={`set-summary ${pullupTotal > 0 ? 'has-value' : ''}`}>
+                本次 <strong>{formatInt(pullupTotal)}</strong> 个 · 当日总量{' '}
+                <strong>{formatInt(pullupDayTotal)}</strong> 个
+              </span>
+            </div>
+            {errors.reps ? <p className="field-error">{errors.reps}</p> : null}
+          </div>
+        ) : metric === 'reps' ? (
           <div className="form-grid two">
             <div className="field" id="field-reps">
               <label className="field-label" htmlFor="f-reps">

@@ -155,7 +155,19 @@ function sanitizeWorkout(raw: unknown, customSports: readonly CustomSport[] = []
   const mood: MoodId =
     typeof r.mood === 'string' && VALID_MOODS.has(r.mood) ? (r.mood as MoodId) : 'good';
   const distanceKm = finiteNonNeg(r.distanceKm);
-  const reps = finiteNonNeg(r.reps);
+  let repSets: number[] | undefined;
+  if (sport === 'pullup' && Array.isArray(r.repSets)) {
+    const list: number[] = [];
+    for (const item of r.repSets) {
+      const v = finiteNonNeg(item);
+      if (v === undefined || v <= 0) continue;
+      list.push(Math.min(2000, Math.max(1, Math.round(v))));
+      if (list.length >= 200) break;
+    }
+    if (list.length > 0) repSets = list;
+  }
+  const derivedReps = repSets ? repSets.reduce((sum, n) => sum + n, 0) : undefined;
+  const reps = derivedReps ?? finiteNonNeg(r.reps);
 
   // 自定义运动按定义决定校验方式；定义暂缺时（如云端定义尚未同步）按通用规则保留数据
   let metric: SportMetric | null;
@@ -187,9 +199,15 @@ function sanitizeWorkout(raw: unknown, customSports: readonly CustomSport[] = []
         : Date.now(),
   };
   if (distanceKm && distanceKm > 0) w.distanceKm = Math.min(100000, distanceKm);
-  const sets = finiteNonNeg(r.sets);
-  if (sets && sets > 0) w.sets = Math.round(sets);
-  if (reps && reps > 0) w.reps = Math.round(reps);
+  if (repSets) {
+    w.repSets = repSets;
+    w.sets = repSets.length;
+    w.reps = repSets.reduce((sum, n) => sum + n, 0);
+  } else {
+    const sets = finiteNonNeg(r.sets);
+    if (sets && sets > 0) w.sets = Math.round(sets);
+    if (reps && reps > 0) w.reps = Math.round(reps);
+  }
   if (typeof r.stroke === 'string' && VALID_STROKES.has(r.stroke)) {
     w.stroke = r.stroke as SwimStroke;
   }
