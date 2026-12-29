@@ -437,3 +437,195 @@ describe('云同步引擎', () => {
     expect(cloud.getCloudStatus().authenticating).toBe(false);
   });
 });
+
+async function flushPromises(): Promise<void> {
+  for (let i = 0; i < 30; i += 1) await Promise.resolve();
+}
+
+function installBrowserEnv() {
+  const windowListeners = new Map<string, Set<(event: unknown) => void>>();
+  const documentListeners = new Map<string, Set<(event: unknown) => void>>();
+  const doc = {
+    visibilityState: 'visible' as 'visible' | 'hidden',
+    addEventListener(type: string, listener: (event: unknown) => void) {
+      const set = documentListeners.get(type) ?? new Set<(event: unknown) => void>();
+      set.add(listener);
+      documentListeners.set(type, set);
+    },
+  };
+  vi.stubGlobal('window', {
+    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    setInterval: (fn: () => void, ms?: number) => setInterval(fn, ms),
+    addEventListener(type: string, listener: (event: unknown) => void) {
+      const set = windowListeners.get(type) ?? new Set<(event: unknown) => void>();
+      set.add(listener);
+      windowListeners.set(type, set);
+    },
+  });
+  vi.stubGlobal('document', doc);
+  return {
+    doc,
+    fireWindow(type: string, event: unknown = {}) {
+      windowListeners.get(type)?.forEach((listener) => listener(event));
+    },
+  };
+}
+
+describe('云同步自动化', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('本地改动后无需点击自动防抖同步', async () => {
+    const { app, cloud } = await loadModules();
+    installBrowserEnv();
+    app.actions.completeOnboarding({ nickname: '自动', weeklyGoal: 4, focusSports: ['run'] });
+    const mock = installGitHubMock(null);
+    await cloud.configureCloud(TARGET);
+    cloud.startCloudSync();
+
+    app.actions.addWorkout({
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 5,
+      durationMin: 30,
+      mood: 'good',
+    });
+    expect(cloud.getCloudStatus().pending).toBe(true);
+    expect(mock.putBodies).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+    expect(mock.putBodies).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(600);
+    await flushPromises();
+    expect(mock.putBodies).toHaveLength(2);
+    expect(cloud.getCloudStatus().pending).toBe(false);
+  });
+
+  test('页面常驻时每分钟自动拉取其他设备的改动', async () => {
+    const { app, cloud } = await loadModules();
+    const env = installBrowserEnv();
+    app.actions.completeOnboarding({ nickname: '本机', weeklyGoal: 4, focusSports: ['run'] });
+    const mock = installGitHubMock(null);
+    await cloud.configureCloud(TARGET);
+    cloud.startCloudSync();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(mock.getCount()).toBe(2);
+
+    const state = app.getAppState();
+    const remoteWorkout: Workout = {
+      id: 'other-device-1',
+      sport: 'swim',
+      date: '2026-12-01',
+      distanceKm: 1.5,
+      durationMin: 40,
+      stroke: '自由泳',
+      mood: 'push',
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    const envelope = buildEnvelope({
+      profile: state.profile,
+      profileUpdatedAt: state.profileUpdatedAt,
+      workouts: [remoteWorkout],
+      deletions: {},
+    });
+    mock.file = { sha: 'remote-sha', text: envelopeToJson(envelope) };
+
+    // 页面不可见时不轮询
+    env.doc.visibilityState = 'hidden';
+    await vi.advanceTimersByTimeAsync(60000);
+    await flushPromises();
+    expect(mock.getCount()).toBe(2);
+    expect(app.getAppState().workouts).toHaveLength(0);
+
+    // 页面可见时定时器拉取合并
+    env.doc.visibilityState = 'visible';
+    await vi.advanceTimersByTimeAsync(60000);
+    await flushPromises();
+    expect(app.getAppState().workouts.map((w) => w.id)).toEqual(['other-device-1']);
+  });
+
+  test('自动同步失败后按退避自动重试', async () => {
+    const { app, cloud } = await loadModules();
+    installBrowserEnv();
+    app.actions.completeOnboarding({ nickname: '重试', weeklyGoal: 4, focusSports: ['run'] });
+    const mock = installGitHubMock(null);
+    await cloud.configureCloud(TARGET);
+    cloud.startCloudSync();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    mock.onPut = () => 500;
+    app.actions.addWorkout({
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 5,
+      durationMin: 30,
+      mood: 'good',
+    });
+    await vi.advanceTimersByTimeAsync(2500);
+    await flushPromises();
+    expect(cloud.getCloudStatus().error).toContain('500');
+    expect(mock.putBodies).toHaveLength(1);
+
+    mock.onPut = undefined;
+    await vi.advanceTimersByTimeAsync(15000);
+    await flushPromises();
+    expect(cloud.getCloudStatus().error).toBeNull();
+    expect(mock.putBodies).toHaveLength(2);
+  });
+
+  test('窗口重新聚焦时自动拉取合并', async () => {
+    const { app, cloud } = await loadModules();
+    const env = installBrowserEnv();
+    app.actions.completeOnboarding({ nickname: '聚焦', weeklyGoal: 4, focusSports: ['run'] });
+    const mock = installGitHubMock(null);
+    await cloud.configureCloud(TARGET);
+    cloud.startCloudSync();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    const before = mock.getCount();
+
+    env.fireWindow('focus');
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+    expect(mock.getCount()).toBe(before + 1);
+  });
+
+  test('凭证失效等不可恢复错误不会盲目重试', async () => {
+    const { app, cloud } = await loadModules();
+    installBrowserEnv();
+    app.actions.completeOnboarding({ nickname: '凭据', weeklyGoal: 4, focusSports: ['run'] });
+    const mock = installGitHubMock(null);
+    await cloud.configureCloud(TARGET);
+    cloud.startCloudSync();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    mock.onPut = () => 401;
+    app.actions.addWorkout({
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 5,
+      durationMin: 30,
+      mood: 'good',
+    });
+    await vi.advanceTimersByTimeAsync(2500);
+    await flushPromises();
+    expect(cloud.getCloudStatus().error).toContain('Token 无效');
+    const getsAfterFailure = mock.getCount();
+
+    await vi.advanceTimersByTimeAsync(20000);
+    await flushPromises();
+    expect(mock.getCount()).toBe(getsAfterFailure);
+  });
+});

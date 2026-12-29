@@ -22,6 +22,11 @@ import {
 const CONFIG_KEY = 'milemark-cloud-v1';
 const CONFIG_VERSION = 1;
 const AUTO_SYNC_DELAY = 2500;
+/** 页面保持可见时的静默刷新间隔：多设备改动最迟约 1 分钟同步到本机 */
+const AUTO_REFRESH_DELAY = 60000;
+/** 自动同步失败后的重试退避：15 秒起倍增，最长 2 分钟 */
+const AUTO_RETRY_BASE = 15000;
+const AUTO_RETRY_MAX = 120000;
 
 interface StoredConfig extends CloudTarget {
   version: number;
@@ -99,6 +104,8 @@ let lastSyncAt: number | null = config?.lastSyncAt ?? null;
 let applyingRemote = false;
 let inFlight: Promise<SyncResult> | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryDelay = AUTO_RETRY_BASE;
 let started = false;
 
 const listeners = new Set<() => void>();
@@ -220,7 +227,7 @@ async function syncOnce(target: CloudTarget): Promise<void> {
     try {
       raw = JSON.parse(remoteFile.text);
     } catch {
-      throw new GitHubSyncError('云端文件不是有效的 JSON，已停止同步以免覆盖');
+      throw new GitHubSyncError('云端文件不是有效的 JSON，已停止同步以免覆盖', 422);
     }
     if (
       raw &&
@@ -229,10 +236,10 @@ async function syncOnce(target: CloudTarget): Promise<void> {
       'app' in raw &&
       (raw as { app?: unknown }).app !== 'MileMark'
     ) {
-      throw new GitHubSyncError('云端文件不是 MileMark 同步数据，已停止同步以免覆盖');
+      throw new GitHubSyncError('云端文件不是 MileMark 同步数据，已停止同步以免覆盖', 422);
     }
     remote = normalizeSyncedSnapshot(raw);
-    if (!remote) throw new GitHubSyncError('云端文件格式无法识别，已停止同步以免覆盖');
+    if (!remote) throw new GitHubSyncError('云端文件格式无法识别，已停止同步以免覆盖', 422);
   }
 
   const local = currentLocalState();
@@ -281,6 +288,30 @@ async function syncWithRetry(target: CloudTarget): Promise<void> {
   }
 }
 
+function clearRetry() {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  retryDelay = AUTO_RETRY_BASE;
+}
+
+/** 网络抖动（0）、冲突/限流（409/429）与服务端错误（5xx）可自动重试；凭证、权限、数据格式问题重试无益 */
+function shouldRetry(err: unknown): boolean {
+  if (!(err instanceof GitHubSyncError)) return false;
+  return err.status === 0 || err.status === 409 || err.status === 429 || err.status >= 500;
+}
+
+function scheduleRetry() {
+  if (typeof window === 'undefined' || !config || retryTimer !== null) return;
+  const delay = retryDelay;
+  retryDelay = Math.min(retryDelay * 2, AUTO_RETRY_MAX);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (config) void syncNow();
+  }, delay);
+}
+
 async function performSync(): Promise<SyncResult> {
   const target = config;
   if (!target) return { ok: false, error: '尚未配置云同步' };
@@ -297,10 +328,14 @@ async function performSync(): Promise<SyncResult> {
       persistConfig();
     }
     error = null;
+    clearRetry();
     return { ok: true };
   } catch (err) {
     const message = errorMessage(err);
-    if (isActiveTarget(target)) error = message;
+    if (isActiveTarget(target)) {
+      error = message;
+      if (shouldRetry(err)) scheduleRetry();
+    }
     return { ok: false, error: message };
   } finally {
     syncing = false;
@@ -349,6 +384,7 @@ async function connectWithAuth(
   lastSyncAt = null;
   error = null;
   pending = false;
+  clearRetry();
   persistConfig();
   emit();
 
@@ -397,6 +433,7 @@ export function disconnectCloud(): void {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
+  clearRetry();
   persistConfig();
   emit();
 }
@@ -410,7 +447,7 @@ function scheduleSync(delay: number) {
   }, delay);
 }
 
-/** 启动自动同步：本地改动后防抖推送，恢复网络或回到页面时拉取合并 */
+/** 启动自动同步：本地改动后防抖推送，恢复网络或回到页面时拉取合并，页面常驻时定时刷新 */
 export function startCloudSync(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
@@ -425,9 +462,22 @@ export function startCloudSync(): void {
   window.addEventListener('online', () => {
     if (config) scheduleSync(600);
   });
+  window.addEventListener('focus', () => {
+    if (config) scheduleSync(500);
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && config) scheduleSync(400);
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && config) scheduleSync(400);
   });
+
+  // 页面一直开着时定时静默拉取，及时发现其他设备的新改动
+  window.setInterval(() => {
+    if (!config || inFlight) return;
+    if (document.visibilityState !== 'visible') return;
+    void syncNow();
+  }, AUTO_REFRESH_DELAY);
 
   if (config) scheduleSync(800);
 }
