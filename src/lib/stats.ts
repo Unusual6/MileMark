@@ -1,5 +1,5 @@
-import { CORE_SPORTS, SPORT_IDS, estimateCalories } from '../data/sports';
-import type { SportId, Workout } from '../types';
+import { CORE_SPORTS, PRESET_SPORT_IDS, estimateCalories } from '../data/sports';
+import type { CustomSport, SportId, Workout } from '../types';
 import {
   addDays,
   addMonths,
@@ -55,7 +55,7 @@ export interface OverallStats {
   monthCalories: number;
   maxMonthSessions: number;
   coreSportsCount: number;
-  bySport: Record<SportId, SportStat>;
+  bySport: Record<string, SportStat>;
   activeDates: Set<string>;
 }
 
@@ -81,11 +81,14 @@ function calcStreaks(dateKeys: Set<string>, today: string): { current: number; l
   return { current, longest };
 }
 
-export function computeStats(workouts: Workout[], today = todayKey()): OverallStats {
-  const bySport = Object.fromEntries(SPORT_IDS.map((id) => [id, emptySportStat()])) as Record<
-    SportId,
-    SportStat
-  >;
+export function computeStats(
+  workouts: Workout[],
+  today = todayKey(),
+  customSports: readonly CustomSport[] = [],
+): OverallStats {
+  const bySport: Record<string, SportStat> = {};
+  for (const id of PRESET_SPORT_IDS) bySport[id] = emptySportStat();
+  for (const c of customSports) bySport[c.id] = emptySportStat();
 
   const weekStart = startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);
@@ -104,8 +107,8 @@ export function computeStats(workouts: Workout[], today = todayKey()): OverallSt
   let monthCalories = 0;
 
   for (const w of workouts) {
-    const s = bySport[w.sport];
-    const kcal = estimateCalories(w);
+    const s = bySport[w.sport] ?? (bySport[w.sport] = emptySportStat());
+    const kcal = estimateCalories(w, customSports);
     const distance = w.distanceKm ?? 0;
 
     s.sessions += 1;
@@ -144,7 +147,7 @@ export function computeStats(workouts: Workout[], today = todayKey()): OverallSt
   );
   const { current, longest } = calcStreaks(activeDates, today);
   const maxMonthSessions = monthCounts.size ? Math.max(...monthCounts.values()) : 0;
-  const coreSportsCount = CORE_SPORTS.filter((id) => bySport[id].sessions > 0).length;
+  const coreSportsCount = CORE_SPORTS.filter((id) => (bySport[id]?.sessions ?? 0) > 0).length;
 
   return {
     totalSessions,
@@ -231,12 +234,17 @@ export function buildMonthlySeries(
 
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
+/** 热力格内最多展示的运动种类数 */
+export const HEATMAP_MAX_SPORTS = 3;
+
 export interface HeatCell {
   date: string;
   sessions: number;
   minutes: number;
   level: HeatLevel;
   isFuture: boolean;
+  /** 当天出现的运动类型（按次数降序，最多 3 种） */
+  sports: SportId[];
 }
 
 export interface HeatColumn {
@@ -258,18 +266,49 @@ function heatLevel(minutes: number): HeatLevel {
   return 4;
 }
 
+/** 计算热力图需要展示的周数：至少 minWeeks，有更早的打卡时自动向前扩展 */
+export function heatmapWeeksFor(
+  workouts: Workout[],
+  minWeeks = 18,
+  today = todayKey(),
+): number {
+  let earliest: string | null = null;
+  for (const w of workouts) {
+    if (w.date > today) continue;
+    if (earliest === null || w.date < earliest) earliest = w.date;
+  }
+  if (!earliest) return minWeeks;
+  const span = Math.floor(diffDays(startOfWeek(today), startOfWeek(earliest)) / 7) + 1;
+  return Math.max(minWeeks, span);
+}
+
+function topSports(counts: Map<SportId, number> | undefined): SportId[] {
+  if (!counts || counts.size === 0) return [];
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, HEATMAP_MAX_SPORTS)
+    .map(([id]) => id);
+}
+
 /** 最近 N 周的训练热力图（周一为每列第一格） */
 export function buildHeatmap(
   workouts: Workout[],
   weeks = 18,
   today = todayKey(),
 ): HeatmapData {
-  const dayMap = new Map<string, { sessions: number; minutes: number }>();
+  const dayMap = new Map<
+    string,
+    { sessions: number; minutes: number; counts: Map<SportId, number> }
+  >();
   for (const w of workouts) {
-    const item = dayMap.get(w.date) ?? { sessions: 0, minutes: 0 };
+    let item = dayMap.get(w.date);
+    if (!item) {
+      item = { sessions: 0, minutes: 0, counts: new Map() };
+      dayMap.set(w.date, item);
+    }
     item.sessions += 1;
     item.minutes += w.durationMin;
-    dayMap.set(w.date, item);
+    item.counts.set(w.sport, (item.counts.get(w.sport) ?? 0) + 1);
   }
 
   const currentWeekStart = startOfWeek(today);
@@ -296,15 +335,19 @@ export function buildHeatmap(
         minutes,
         level: isFuture ? 0 : heatLevel(minutes),
         isFuture,
+        sports: isFuture ? [] : topSports(info?.counts),
       });
     }
     columns.push({ weekStart, days });
 
     const m = Number(weekStart.slice(5, 7));
-    // 相邻月份标签至少相隔 2 列，避免网格标签重叠换行
-    if (i === 0 || (m !== prevMonth && i - lastLabel >= 2)) {
-      labels.push({ index: i, text: `${m}月` });
-      lastLabel = i;
+    // 相邻月份标签至少相隔 2 列，避免网格标签重叠；遇连月边界时顺延而不是丢弃标签
+    if (i === 0 || m !== prevMonth) {
+      const at = Math.max(i, lastLabel + 2);
+      if (at < weeks) {
+        labels.push({ index: at, text: `${m}月` });
+        lastLabel = at;
+      }
     }
     prevMonth = m;
   }

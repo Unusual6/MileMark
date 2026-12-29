@@ -1,6 +1,21 @@
 import { useId, type CSSProperties, type ReactNode } from 'react';
-import { BatteryLow, Bike, Laugh, Mountain, MountainSnow, Smile, Zap, type LucideIcon } from 'lucide-react';
-import type { MoodId, SportId } from '../types';
+import {
+  Activity,
+  BatteryLow,
+  Bike,
+  Dumbbell,
+  Flame,
+  HeartPulse,
+  Laugh,
+  Mountain,
+  MountainSnow,
+  PersonStanding,
+  Smile,
+  Timer,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+import type { MoodId, SportIconKey } from '../types';
 
 export function LogoMark({ size = 32 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
@@ -60,22 +75,38 @@ function Svg({
   );
 }
 
-const LUCIDE_SPORT_ICONS: Partial<Record<SportId, LucideIcon>> = {
+const LUCIDE_SPORT_ICONS: Partial<Record<SportIconKey, LucideIcon>> = {
   ski: MountainSnow,
   cycle: Bike,
   hike: Mountain,
+  dumbbell: Dumbbell,
+  'heart-pulse': HeartPulse,
+  flame: Flame,
+  activity: Activity,
+  timer: Timer,
+  yoga: PersonStanding,
 };
 
-/** 运动项目图形：跑步、游泳、引体为手绘线条；滑雪、骑行、徒步复用 Lucide */
-export function SportGlyph({ sport, size = 24, strokeWidth = 1.9 }: { sport: SportId; size?: number; strokeWidth?: number }) {
-  const Lucide = LUCIDE_SPORT_ICONS[sport];
+/** 运动图标：跑步、游泳、引体为手绘线条；其余复用 Lucide */
+export function SportGlyph({
+  icon,
+  size = 24,
+  strokeWidth = 1.9,
+  className,
+}: {
+  icon: SportIconKey;
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+}) {
+  const Lucide = LUCIDE_SPORT_ICONS[icon];
   if (Lucide) {
-    return <Lucide size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
+    return <Lucide size={size} strokeWidth={strokeWidth} aria-hidden="true" className={className} />;
   }
-  switch (sport) {
+  switch (icon) {
     case 'run':
       return (
-        <Svg size={size} strokeWidth={strokeWidth}>
+        <Svg size={size} strokeWidth={strokeWidth} className={className}>
           <circle cx="15.3" cy="4.5" r="2" />
           <path d="M13.6 8.1 11.4 12.7l3 2.2 1.5 4.6" />
           <path d="M11.4 12.7 8.3 14.7 6.2 17.8" />
@@ -85,7 +116,7 @@ export function SportGlyph({ sport, size = 24, strokeWidth = 1.9 }: { sport: Spo
       );
     case 'swim':
       return (
-        <Svg size={size} strokeWidth={strokeWidth}>
+        <Svg size={size} strokeWidth={strokeWidth} className={className}>
           <circle cx="8.6" cy="7.6" r="2.1" />
           <path d="M10.9 9.8c2.2-2.6 5.5-2.6 7.3-.3l-2.2 2.1" />
           <path d="M3 14.7c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 3 1.5 4.5 0" />
@@ -94,7 +125,7 @@ export function SportGlyph({ sport, size = 24, strokeWidth = 1.9 }: { sport: Spo
       );
     case 'pullup':
       return (
-        <Svg size={size} strokeWidth={strokeWidth}>
+        <Svg size={size} strokeWidth={strokeWidth} className={className}>
           <path d="M3.2 3.8h17.6" />
           <path d="M8.2 3.8v1.6c0 1.7 1.6 3 3.8 3s3.8-1.3 3.8-3V3.8" />
           <circle cx="12" cy="11.4" r="2.1" />

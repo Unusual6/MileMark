@@ -19,7 +19,7 @@ import {
   progressPercent,
   type BadgeStatus,
 } from '../data/badges';
-import { SPORTS, SPORT_IDS, formatSportTotal } from '../data/sports';
+import { formatSportTotal, selectableSportIds, sportConfig } from '../data/sports';
 import type { AppState, SportId } from '../types';
 import {
   WEEKDAY_LABELS,
@@ -52,9 +52,13 @@ export function HomePage({ state, stats, badges, onOpenLog, onNavigate, onOpenDe
   const remaining = Math.max(0, profile.weeklyGoal - stats.weekCount);
   const achieved = remaining === 0;
 
+  const customSports = profile.customSports ?? [];
+  const selectable = selectableSportIds(customSports);
   const orderedSports: SportId[] = [
-    ...profile.focusSports.filter((s, i, arr) => arr.indexOf(s) === i),
-    ...SPORT_IDS.filter((s) => !profile.focusSports.includes(s)),
+    ...profile.focusSports.filter(
+      (s, i, arr) => arr.indexOf(s) === i && selectable.includes(s),
+    ),
+    ...selectable.filter((s) => !profile.focusSports.includes(s)),
   ];
 
   const todayWorkouts = workouts
@@ -206,8 +210,9 @@ export function HomePage({ state, stats, badges, onOpenLog, onNavigate, onOpenDe
         </div>
         <div className="sport-grid">
           {orderedSports.map((id) => {
-            const sport = SPORTS[id];
+            const sport = sportConfig(id, customSports);
             const stat = stats.bySport[id];
+            const sessions = stat?.sessions ?? 0;
             return (
               <button
                 key={id}
@@ -223,11 +228,11 @@ export function HomePage({ state, stats, badges, onOpenLog, onNavigate, onOpenDe
                 onClick={() => onOpenLog(id)}
               >
                 <span className="sport-tile-icon">
-                  <SportGlyph sport={id} size={21} />
+                  <SportGlyph icon={sport.icon} size={21} />
                 </span>
                 <span className="sport-tile-name">{sport.name}</span>
                 <span className="sport-tile-stat">
-                  {stat.sessions > 0 ? `累计 ${formatSportTotal(id, stat)}` : '尚未开始'}
+                  {stat && sessions > 0 ? `累计 ${formatSportTotal(id, stat, customSports)}` : '尚未开始'}
                 </span>
               </button>
             );
@@ -256,7 +261,12 @@ export function HomePage({ state, stats, badges, onOpenLog, onNavigate, onOpenDe
         {todayWorkouts.length > 0 ? (
           <div className="workout-list">
             {todayWorkouts.map((w) => (
-              <WorkoutCard key={w.id} workout={w} onClick={() => onOpenDetail(w.id)} />
+              <WorkoutCard
+                key={w.id}
+                workout={w}
+                customSports={customSports}
+                onClick={() => onOpenDetail(w.id)}
+              />
             ))}
           </div>
         ) : (

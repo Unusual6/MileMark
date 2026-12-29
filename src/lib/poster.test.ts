@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { countUnlocked, evaluateBadges, getLevelInfo } from '../data/badges';
 import { createDemoState } from '../data/demo';
-import { SPORT_IDS, formatSportTotal } from '../data/sports';
+import { PRESET_SPORT_IDS, formatSportTotal } from '../data/sports';
 import { diffDays, formatHours, fromKey, toKey, todayKey } from './date';
 import { formatInt } from './format';
 import {
@@ -13,7 +13,7 @@ import {
   posterToBlob,
 } from './poster';
 import { computeStats } from './stats';
-import type { Workout } from '../types';
+import type { CustomSport, Workout } from '../types';
 
 const TODAY = '2026-12-29';
 
@@ -27,8 +27,14 @@ function workout(partial: Partial<Workout> & Pick<Workout, 'date' | 'sport'>): W
   };
 }
 
-function modelFor(workouts: Workout[], nickname: string, joinedAt: number, isDemo = false) {
-  const stats = computeStats(workouts, TODAY);
+function modelFor(
+  workouts: Workout[],
+  nickname: string,
+  joinedAt: number,
+  isDemo = false,
+  customSports: readonly CustomSport[] = [],
+) {
+  const stats = computeStats(workouts, TODAY, customSports);
   const badges = evaluateBadges(stats);
   const model = buildPosterModel({
     nickname,
@@ -37,6 +43,7 @@ function modelFor(workouts: Workout[], nickname: string, joinedAt: number, isDem
     stats,
     badges,
     workouts,
+    customSports,
     today: TODAY,
   });
   return { stats, badges, model };
@@ -56,6 +63,7 @@ describe('buildPosterModel', () => {
       demo.profile.nickname,
       demo.profile.joinedAt,
       demo.profile.isDemo,
+      demo.profile.customSports,
     );
     const unlocked = countUnlocked(badges);
     const level = getLevelInfo(unlocked);
@@ -69,8 +77,11 @@ describe('buildPosterModel', () => {
     expect(model.joinedDays).toBe(diffDays(TODAY, toKey(new Date(demo.profile.joinedAt))) + 1);
     expect(model.joinedDays).toBe(91);
 
+    expect(model.unlockedBadges).toBe(17);
     expect(model.unlockedBadges).toBe(unlocked);
+    expect(model.totalBadges).toBe(27);
     expect(model.totalBadges).toBe(badges.length);
+    expect(model.level).toEqual({ level: 4, name: '突破者' });
     expect(model.level).toEqual({ level: level.current.level, name: level.current.name });
 
     // 四项核心数据
@@ -84,16 +95,30 @@ describe('buildPosterModel', () => {
     expect(model.stats.slice(1).every((s) => !s.accent)).toBe(true);
     expect(model.sportTotal).toBe(67);
 
-    // 项目分布：固定 6 行、占比合计为 1、有记录项目展示累计成绩
-    expect(model.sportRows.map((r) => r.id)).toEqual(SPORT_IDS);
+    // 项目分布：预设 + 自定义共 5 行、占比合计为 1、有记录项目展示累计成绩
+    expect(model.sportRows.map((r) => r.id)).toEqual([
+      'swim',
+      'ski',
+      'pullup',
+      'hike',
+      'custom-core01',
+    ]);
     const shareSum = model.sportRows.reduce((n, r) => n + r.share, 0);
     expect(shareSum).toBeCloseTo(1, 6);
     for (const row of model.sportRows) {
       const stat = stats.bySport[row.id];
       expect(row.sessions).toBe(stat.sessions);
-      expect(row.total).toBe(stat.sessions > 0 ? formatSportTotal(row.id, stat) : '—');
+      expect(row.total).toBe(
+        stat.sessions > 0 ? formatSportTotal(row.id, stat, demo.profile.customSports) : '—',
+      );
       expect(row.share).toBeCloseTo(stat.sessions / stats.totalSessions, 6);
     }
+    expect(model.sportRows.find((r) => r.id === 'custom-core01')).toMatchObject({
+      name: '核心训练',
+      sessions: 15,
+      total: '240 次',
+      share: 15 / 67,
+    });
 
     // 热力图与连续天数
     expect(model.heatmapWeeks).toBe(26);
@@ -111,6 +136,8 @@ describe('buildPosterModel', () => {
     expect(model.joinedDays).toBe(1);
     expect(model.stats.map((s) => s.value)).toEqual(['0', '0', '0', '0']);
     expect(model.sportTotal).toBe(0);
+    // 空数据展示预设的 4 个项目
+    expect(model.sportRows.map((r) => r.id)).toEqual(PRESET_SPORT_IDS);
     expect(model.sportRows.every((r) => r.sessions === 0 && r.total === '—' && r.share === 0)).toBe(
       true,
     );
@@ -145,10 +172,48 @@ describe('buildPosterModel', () => {
     const run = model.sportRows.find((r) => r.id === 'run');
     const pullup = model.sportRows.find((r) => r.id === 'pullup');
     const swim = model.sportRows.find((r) => r.id === 'swim');
+    // 有记录的旧类型排在预设之后，不足 6 行时用预设补齐
+    expect(model.sportRows.map((r) => r.id)).toEqual(['swim', 'ski', 'pullup', 'hike', 'run']);
     expect(run).toMatchObject({ sessions: 1, total: '5.0 km', share: 0.5 });
     expect(pullup).toMatchObject({ sessions: 1, total: '40 个', share: 0.5 });
     expect(swim).toMatchObject({ sessions: 0, total: '—', share: 0 });
     expect(stats.bySport.pullup.totalReps).toBe(40);
+  });
+
+  test('自定义运动：仅展示定义与记录对应的行', () => {
+    const customSports: CustomSport[] = [
+      {
+        id: 'custom-yoga01',
+        name: '瑜伽',
+        icon: 'yoga',
+        color: '#4ADE80',
+        metric: 'duration',
+        createdAt: 100,
+      },
+    ];
+    const workouts: Workout[] = [
+      workout({ date: '2026-12-29', sport: 'custom-yoga01', durationMin: 45 }),
+    ];
+    const { model } = modelFor(
+      workouts,
+      '小林',
+      fromKey('2026-12-01').getTime(),
+      false,
+      customSports,
+    );
+    expect(model.sportRows.map((r) => r.id)).toEqual([
+      'swim',
+      'ski',
+      'pullup',
+      'hike',
+      'custom-yoga01',
+    ]);
+    expect(model.sportRows.find((r) => r.id === 'custom-yoga01')).toMatchObject({
+      name: '瑜伽',
+      sessions: 1,
+      total: '45 分钟',
+      share: 1,
+    });
   });
 
   test('未传 today 时使用今天日期命名文件', () => {
@@ -220,6 +285,7 @@ describe('drawPoster', () => {
       demo.profile.nickname,
       demo.profile.joinedAt,
       demo.profile.isDemo,
+      demo.profile.customSports,
     );
     const { canvas, texts } = createMockCanvas();
     await drawPoster(canvas, model);
@@ -235,12 +301,14 @@ describe('drawPoster', () => {
     expect(all).toContain(`近 26 周训练热力图`);
     expect(all).toContain('每一步，都算数');
     expect(all).toContain('当前连续 6 天');
+    expect(all).toContain('17/27');
     for (const label of ['打卡次数', '累计时长', '消耗热量', '活跃天数']) {
       expect(all).toContain(label);
     }
     for (const row of model.sportRows) {
       expect(all).toContain(row.name);
     }
+    expect(all).toContain('核心训练');
   });
 
   test('空数据海报使用占位脚标', async () => {

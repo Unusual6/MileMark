@@ -1,12 +1,14 @@
 import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { Activity, CalendarDays, Check } from 'lucide-react';
+import { Activity, CalendarDays, Check, Plus } from 'lucide-react';
 import type { BadgeStatus } from '../data/badges';
 import {
   MOODS,
-  SPORTS,
-  SPORT_IDS,
+  PRESET_SPORT_IDS,
   estimateCalories,
   inputNumberString,
+  repsUnit,
+  selectableSportIds,
+  sportConfig,
 } from '../data/sports';
 import { addDays, isValidKey, todayKey } from '../lib/date';
 import {
@@ -22,17 +24,20 @@ import {
 import { actions, type WorkoutInput } from '../store/useAppState';
 import {
   SWIM_STROKES,
+  type CustomSport,
   type MoodId,
   type SportId,
   type SwimStroke,
   type Workout,
 } from '../types';
+import { CustomSportForm } from './CustomSportForm';
 import { MoodGlyph, SportGlyph } from './glyphs';
 import { Sheet } from './Sheet';
 
 interface Props {
   initialSport?: SportId;
   editing?: Workout | null;
+  customSports?: readonly CustomSport[];
   onClose: () => void;
   onSaved: (payload: { mode: 'add' | 'edit'; workout: Workout; newBadges: BadgeStatus[] }) => void;
 }
@@ -58,12 +63,19 @@ function optionalFloat(s: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : undefined;
 }
 
-export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Props) {
+export function LogSheet({
+  initialSport,
+  editing = null,
+  customSports = [],
+  onClose,
+  onSaved,
+}: Props) {
   const today = todayKey();
   const yesterday = addDays(today, -1);
-  const defaultSport: SportId = editing?.sport ?? initialSport ?? 'run';
+  const defaultSport: SportId = editing?.sport ?? initialSport ?? PRESET_SPORT_IDS[0];
 
   const [sport, setSport] = useState<SportId>(defaultSport);
+  const [showForm, setShowForm] = useState(false);
   const [date, setDate] = useState(editing?.date ?? today);
   const [distanceStr, setDistanceStr] = useState(() => {
     if (!editing || editing.distanceKm === undefined) return '';
@@ -88,57 +100,73 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
   const [note, setNote] = useState(editing?.note ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const meta = SPORTS[sport];
+  const meta = sportConfig(sport, customSports);
+  const metric = meta.metric;
   const isPullup = sport === 'pullup';
+  const isSwim = sport === 'swim';
+  const isSki = sport === 'ski';
+  const isHike = sport === 'hike';
+
+  const pickerIds = useMemo(() => {
+    const ids = selectableSportIds(customSports);
+    if (!ids.includes(sport)) ids.unshift(sport);
+    return ids;
+  }, [customSports, sport]);
 
   const durationPresets = useMemo(() => {
-    if (sport === 'ski') return [120, 180, 240, 300];
-    if (sport === 'pullup') return [8, 12, 15, 20];
-    if (sport === 'swim') return [20, 30, 45, 60];
+    if (isSki) return [120, 180, 240, 300];
+    if (isPullup) return [8, 12, 15, 20];
+    if (isSwim) return [20, 30, 45, 60];
+    if (metric === 'reps') return [8, 12, 15, 20];
     return [30, 45, 60, 90];
-  }, [sport]);
+  }, [isPullup, isSki, isSwim, metric]);
 
   const preview = useMemo<string[] | null>(() => {
     const dur = toNum(durationStr);
-    if (isPullup) {
+    if (metric === 'reps') {
       const reps = toNum(repsStr);
       const sets = toNum(setsStr);
       if (!(reps > 0)) return null;
       const items: string[] = [];
-      if (sets > 0) items.push(`每组平均 ${trimNum(reps / sets, 1)} 个`);
-      const kcal = estimateCalories({
-        id: 'preview',
-        sport,
-        date,
-        durationMin: Number.isFinite(dur) && dur > 0 ? dur : 0,
-        reps,
-        sets: sets > 0 ? sets : undefined,
-        mood,
-        createdAt: 0,
-      });
+      if (sets > 0) items.push(`每组平均 ${trimNum(reps / sets, 1)} ${repsUnit(sport)}`);
+      const kcal = estimateCalories(
+        {
+          id: 'preview',
+          sport,
+          date,
+          durationMin: Number.isFinite(dur) && dur > 0 ? dur : 0,
+          reps,
+          sets: sets > 0 ? sets : undefined,
+          mood,
+          createdAt: 0,
+        },
+        customSports,
+      );
       items.push(`约消耗 ${formatInt(kcal)} 千卡`);
       return items;
     }
+    if (metric === 'duration') {
+      if (!(dur > 0)) return null;
+      const kcal = estimateCalories(
+        { id: 'preview', sport, date, durationMin: dur, mood, createdAt: 0 },
+        customSports,
+      );
+      return [`训练 ${trimNum(dur, 1)} 分钟`, `约消耗 ${formatInt(kcal)} 千卡`];
+    }
     const dist = toNum(distanceStr);
     if (!(dist > 0) || !(dur > 0)) return null;
-    const km = sport === 'swim' ? dist / 1000 : dist;
+    const km = isSwim ? dist / 1000 : dist;
     const items: string[] = [];
-    if (sport === 'run') items.push(`配速 ${formatPace(pacePerKm(km, dur))}/km`);
-    else if (sport === 'swim') items.push(`配速 ${formatPace(pacePer100m(km, dur))}/100m`);
-    else if (sport === 'hike') items.push(`配速 ${formatPace(pacePerKm(km, dur))}/km`);
+    if (sport === 'run' || isHike) items.push(`配速 ${formatPace(pacePerKm(km, dur))}/km`);
+    else if (isSwim) items.push(`配速 ${formatPace(pacePer100m(km, dur))}/100m`);
     else items.push(`均速 ${trimNum(avgSpeedKmh(km, dur), 1)} km/h`);
-    const kcal = estimateCalories({
-      id: 'preview',
-      sport,
-      date,
-      durationMin: dur,
-      distanceKm: km,
-      mood,
-      createdAt: 0,
-    });
+    const kcal = estimateCalories(
+      { id: 'preview', sport, date, durationMin: dur, distanceKm: km, mood, createdAt: 0 },
+      customSports,
+    );
     items.push(`约消耗 ${formatInt(kcal)} 千卡`);
     return items;
-  }, [date, distanceStr, durationStr, isPullup, mood, repsStr, setsStr, sport]);
+  }, [customSports, date, distanceStr, durationStr, isHike, isSwim, metric, mood, repsStr, setsStr, sport]);
 
   function clearError(key: string) {
     setErrors((prev) => {
@@ -152,6 +180,7 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
   function changeSport(next: SportId) {
     if (editing || next === sport) return;
     setSport(next);
+    setShowForm(false);
     setDistanceStr('');
     setDurationStr('');
     setRepsStr('');
@@ -171,30 +200,42 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
     else if (date > today) errs.date = '训练日期不能晚于今天';
 
     const dur = toNum(durationStr);
-    if (isPullup) {
+    if (metric === 'reps') {
       const reps = toNum(repsStr);
       const sets = toNum(setsStr);
-      if (!repsStr || !(reps > 0)) errs.reps = '请输入完成的引体次数';
-      else if (reps > 2000) errs.reps = '单次次数不能超过 2000 个';
-      if (!setsStr || !(sets > 0)) errs.sets = '请输入完成组数';
-      else if (sets > 200) errs.sets = '组数不能超过 200 组';
-      else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
+      if (!repsStr || !(reps > 0)) {
+        errs.reps = isPullup ? '请输入完成的引体次数' : '请输入完成的总次数';
+      } else if (reps > 2000) {
+        errs.reps = isPullup ? '单次次数不能超过 2000 个' : '单次次数不能超过 2000 次';
+      }
+      if (isPullup) {
+        if (!setsStr || !(sets > 0)) errs.sets = '请输入完成组数';
+        else if (sets > 200) errs.sets = '组数不能超过 200 组';
+        else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
+      } else if (setsStr) {
+        if (!(sets > 0)) errs.sets = '请输入有效的组数';
+        else if (sets > 200) errs.sets = '组数不能超过 200 组';
+        else if (repsStr && reps > 0 && reps < sets) errs.reps = '总次数不能少于组数';
+      }
       if (durationStr) {
         if (!(dur > 0)) errs.duration = '请输入有效的训练时长';
         else if (dur > 1440) errs.duration = '训练时长不能超过 1440 分钟';
       }
+    } else if (metric === 'duration') {
+      if (!durationStr || !(dur > 0)) errs.duration = '请输入训练时长';
+      else if (dur > 1440) errs.duration = '训练时长不能超过 1440 分钟';
     } else {
       const dist = toNum(distanceStr);
       if (!distanceStr || !(dist > 0)) {
-        errs.distance = sport === 'swim' ? '请输入游泳距离（米）' : '请输入训练距离（公里）';
-      } else if (dist > (sport === 'swim' ? 100000 : 1000)) {
-        errs.distance = sport === 'swim' ? '距离不能超过 100,000 米' : '距离不能超过 1000 公里';
+        errs.distance = isSwim ? '请输入游泳距离（米）' : '请输入训练距离（公里）';
+      } else if (dist > (isSwim ? 100000 : 1000)) {
+        errs.distance = isSwim ? '距离不能超过 100,000 米' : '距离不能超过 1000 公里';
       }
       if (!durationStr || !(dur > 0)) errs.duration = '请输入训练时长';
       else if (dur > 1440) errs.duration = '训练时长不能超过 1440 分钟';
     }
 
-    if (sport === 'ski') {
+    if (isSki) {
       if (maxSpeedStr) {
         const v = toNum(maxSpeedStr);
         if (!(v > 0) || v > 300) errs.maxSpeed = '请输入 1–300 之间的速度';
@@ -204,7 +245,7 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
         if (!(v > 0) || v > 10000) errs.drop = '请输入 1–10,000 之间的落差';
       }
     }
-    if (sport === 'cycle' || sport === 'hike') {
+    if (isHike || sport === 'cycle') {
       if (elevationStr) {
         const v = toNum(elevationStr);
         if (!(v > 0) || v > 10000) errs.elevation = '请输入 1–10,000 之间的爬升';
@@ -226,46 +267,42 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
       sport,
       date,
       mood,
-      durationMin: isPullup && !durationStr ? 0 : Math.round(toNum(durationStr) * 10) / 10,
+      durationMin: metric === 'reps' && !durationStr ? 0 : Math.round(toNum(durationStr) * 10) / 10,
       note: note.trim() ? note.trim() : undefined,
     };
 
     let input: WorkoutInput;
-    switch (sport) {
-      case 'run':
-        input = { ...base, distanceKm: round2(toNum(distanceStr)) };
-        break;
-      case 'swim':
-        input = {
-          ...base,
-          distanceKm: Math.max(1, Math.round(toNum(distanceStr))) / 1000,
-          stroke,
-        };
-        break;
-      case 'ski':
-        input = {
-          ...base,
-          distanceKm: round2(toNum(distanceStr)),
-          maxSpeed: optionalFloat(maxSpeedStr),
-          drop: optionalInt(dropStr),
-          resort: resortStr.trim() ? resortStr.trim() : undefined,
-        };
-        break;
-      case 'pullup':
-        input = {
-          ...base,
-          reps: Math.round(toNum(repsStr)),
-          sets: Math.round(toNum(setsStr)),
-        };
-        break;
-      case 'cycle':
-      case 'hike':
-        input = {
-          ...base,
-          distanceKm: round2(toNum(distanceStr)),
-          elevation: optionalInt(elevationStr),
-        };
-        break;
+    if (metric === 'reps') {
+      const setsVal = optionalInt(setsStr);
+      input = {
+        ...base,
+        reps: Math.round(toNum(repsStr)),
+        ...(setsVal !== undefined ? { sets: setsVal } : {}),
+      };
+    } else if (metric === 'duration') {
+      input = base;
+    } else if (isSki) {
+      input = {
+        ...base,
+        distanceKm: round2(toNum(distanceStr)),
+        maxSpeed: optionalFloat(maxSpeedStr),
+        drop: optionalInt(dropStr),
+        resort: resortStr.trim() ? resortStr.trim() : undefined,
+      };
+    } else if (isSwim) {
+      input = {
+        ...base,
+        distanceKm: Math.max(1, Math.round(toNum(distanceStr))) / 1000,
+        stroke,
+      };
+    } else if (isHike || sport === 'cycle') {
+      input = {
+        ...base,
+        distanceKm: round2(toNum(distanceStr)),
+        elevation: optionalInt(elevationStr),
+      };
+    } else {
+      input = { ...base, distanceKm: round2(toNum(distanceStr)) };
     }
 
     if (editing) {
@@ -281,13 +318,16 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
     }
   }
 
-  const emptyHint = isPullup
-    ? '填写次数与组数，自动计算每组平均与消耗'
-    : sport === 'ski'
-      ? '填写距离与时长，自动计算均速与消耗'
-      : sport === 'cycle'
-        ? '填写距离与时长，自动计算均速与消耗'
-        : '填写距离与时长，自动计算配速与消耗';
+  const emptyHint =
+    metric === 'reps'
+      ? isPullup
+        ? '填写次数与组数，自动计算每组平均与消耗'
+        : '填写次数（可选组数），自动计算每组平均与消耗'
+      : metric === 'duration'
+        ? '填写训练时长，自动估算消耗'
+        : sport === 'run' || isSwim || isHike
+          ? '填写距离与时长，自动计算配速与消耗'
+          : '填写距离与时长，自动计算均速与消耗';
 
   const sheetStyle = {
     '--c': meta.color,
@@ -312,8 +352,8 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
         {errors.form ? <p className="form-banner-error">{errors.form}</p> : null}
 
         <div className="sport-picker" role="radiogroup" aria-label="运动项目">
-          {SPORT_IDS.map((id) => {
-            const s = SPORTS[id];
+          {pickerIds.map((id) => {
+            const s = sportConfig(id, customSports);
             const active = id === sport;
             return (
               <button
@@ -332,12 +372,37 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
                 }
                 onClick={() => changeSport(id)}
               >
-                <SportGlyph sport={id} size={17} />
+                <SportGlyph icon={s.icon} size={17} />
                 <span>{s.name}</span>
               </button>
             );
           })}
+          {!editing ? (
+            <button
+              type="button"
+              className={`sport-pick sport-pick-add ${showForm ? 'is-active' : ''}`}
+              aria-expanded={showForm}
+              onClick={() => {
+                setShowForm((v) => !v);
+                setErrors({});
+              }}
+            >
+              <Plus size={17} />
+              <span>自定义</span>
+            </button>
+          ) : null}
         </div>
+
+        {showForm && !editing ? (
+          <div className="custom-inline">
+            <CustomSportForm
+              customSports={customSports}
+              submitLabel="创建并使用"
+              onCancel={() => setShowForm(false)}
+              onCreated={(s) => changeSport(s.id)}
+            />
+          </div>
+        ) : null}
 
         <div className="field" id="field-date">
           <span className="field-label">训练日期</span>
@@ -383,11 +448,11 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
           {errors.date ? <p className="field-error">{errors.date}</p> : null}
         </div>
 
-        {isPullup ? (
+        {metric === 'reps' ? (
           <div className="form-grid two">
             <div className="field" id="field-reps">
               <label className="field-label" htmlFor="f-reps">
-                总次数 <span className="req">必填</span>
+                {isPullup ? '总次数' : '完成次数'} <span className="req">必填</span>
               </label>
               <div className={`num-input num-lg ${errors.reps ? 'has-error' : ''}`}>
                 <input
@@ -401,13 +466,13 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
                     clearError('reps');
                   }}
                 />
-                <span className="unit">个</span>
+                <span className="unit">{repsUnit(sport)}</span>
               </div>
               {errors.reps ? <p className="field-error">{errors.reps}</p> : null}
             </div>
             <div className="field" id="field-sets">
               <label className="field-label" htmlFor="f-sets">
-                完成组数 <span className="req">必填</span>
+                完成组数 {isPullup ? <span className="req">必填</span> : <span className="opt">选填</span>}
               </label>
               <div className={`num-input num-lg ${errors.sets ? 'has-error' : ''}`}>
                 <input
@@ -426,30 +491,30 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
               {errors.sets ? <p className="field-error">{errors.sets}</p> : null}
             </div>
           </div>
-        ) : (
+        ) : metric === 'distance' ? (
           <div className="field" id="field-distance">
             <label className="field-label" htmlFor="f-distance">
-              {sport === 'swim' ? '游泳距离' : '训练距离'} <span className="req">必填</span>
+              {isSwim ? '游泳距离' : '训练距离'} <span className="req">必填</span>
             </label>
             <div className={`num-input num-hero ${errors.distance ? 'has-error' : ''}`}>
               <input
                 id="f-distance"
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder={sport === 'swim' ? '0' : '0.0'}
+                placeholder={isSwim ? '0' : '0.0'}
                 value={distanceStr}
                 onChange={(e) => {
-                  setDistanceStr(cleanDecimalInput(e.target.value, sport === 'swim' ? 0 : 2));
+                  setDistanceStr(cleanDecimalInput(e.target.value, isSwim ? 0 : 2));
                   clearError('distance');
                 }}
               />
-              <span className="unit">{sport === 'swim' ? '米' : '公里'}</span>
+              <span className="unit">{isSwim ? '米' : '公里'}</span>
             </div>
             {errors.distance ? <p className="field-error">{errors.distance}</p> : null}
           </div>
-        )}
+        ) : null}
 
-        {sport === 'swim' ? (
+        {isSwim ? (
           <div className="field">
             <span className="field-label">泳姿</span>
             <div className="seg-chips">
@@ -469,14 +534,14 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
 
         <div className="field" id="field-duration">
           <label className="field-label" htmlFor="f-duration">
-            训练时长 {isPullup ? <span className="opt">选填</span> : <span className="req">必填</span>}
+            训练时长 {metric === 'reps' ? <span className="opt">选填</span> : <span className="req">必填</span>}
           </label>
           <div className={`num-input num-md ${errors.duration ? 'has-error' : ''}`}>
             <input
               id="f-duration"
               inputMode="decimal"
               autoComplete="off"
-              placeholder={isPullup ? '不填则按次数估算消耗' : '0'}
+              placeholder={metric === 'reps' ? '不填则按次数估算消耗' : '0'}
               value={durationStr}
               onChange={(e) => {
                 setDurationStr(cleanDecimalInput(e.target.value, 1));
@@ -503,7 +568,7 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
           {errors.duration ? <p className="field-error">{errors.duration}</p> : null}
         </div>
 
-        {sport === 'ski' ? (
+        {isSki ? (
           <>
             <div className="form-grid two">
               <div className="field" id="field-maxSpeed">
@@ -565,7 +630,7 @@ export function LogSheet({ initialSport, editing = null, onClose, onSaved }: Pro
           </>
         ) : null}
 
-        {sport === 'cycle' || sport === 'hike' ? (
+        {isHike || sport === 'cycle' ? (
           <div className="field" id="field-elevation">
             <label className="field-label" htmlFor="f-elev">
               累计爬升 <span className="opt">选填</span>

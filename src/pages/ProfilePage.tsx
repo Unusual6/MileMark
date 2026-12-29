@@ -12,6 +12,7 @@ import {
   Cloud,
   CloudCheck,
   Database,
+  Dumbbell,
   ImageDown,
   Minus,
   Pencil,
@@ -25,11 +26,12 @@ import {
 } from 'lucide-react';
 import { Donut, Heatmap, MonthlyBars } from '../components/charts';
 import { CloudSyncSheet } from '../components/CloudSyncSheet';
+import { CustomSportsSheet } from '../components/CustomSportsSheet';
 import { LogoMark, SportGlyph } from '../components/glyphs';
 import { PosterSheet } from '../components/PosterSheet';
 import type { ConfirmOptions } from '../components/Sheet';
 import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
-import { CORE_SPORTS, SPORTS, SPORT_IDS, formatSportTotal } from '../data/sports';
+import { CORE_SPORTS, formatSportTotal, sportConfig, visibleSportIds } from '../data/sports';
 import { diffDays, formatDuration, formatHours, toKey, todayKey } from '../lib/date';
 import { formatInt } from '../lib/format';
 import { buildMonthlySeries, type OverallStats } from '../lib/stats';
@@ -62,15 +64,19 @@ function cloudSummary(cloud: CloudStatus): string {
 }
 
 export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Props) {
-  const { profile, workouts } = state;
+  const { profile, workouts, account } = state;
   const today = todayKey();
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile.nickname);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const cloud = useCloudSync();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const customSports = profile.customSports ?? [];
+  const avatarUrl = account?.avatarUrl ?? '';
 
   useEffect(() => {
     const onPrompt = (e: Event) => {
@@ -86,6 +92,10 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
     };
   }, []);
 
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
+
   const unlockedCount = countUnlocked(badges);
   const level = getLevelInfo(unlockedCount);
 
@@ -96,15 +106,25 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
 
   const monthly = useMemo(() => buildMonthlySeries(workouts, 6, today), [workouts, today]);
 
+  const visibleSports = useMemo(
+    () => visibleSportIds(customSports, workouts.map((w) => w.sport)),
+    [customSports, workouts],
+  );
+
   const donutData = useMemo(
     () =>
-      SPORT_IDS.filter((id) => stats.bySport[id].sessions > 0).map((id) => ({
-        id,
-        name: SPORTS[id].name,
-        color: SPORTS[id].color,
-        sessions: stats.bySport[id].sessions,
-      })),
-    [stats],
+      visibleSports
+        .filter((id) => (stats.bySport[id]?.sessions ?? 0) > 0)
+        .map((id) => {
+          const cfg = sportConfig(id, customSports);
+          return {
+            id,
+            name: cfg.name,
+            color: cfg.color,
+            sessions: stats.bySport[id].sessions,
+          };
+        }),
+    [customSports, stats, visibleSports],
   );
 
   const initial = (profile.nickname || 'M').trim().charAt(0).toUpperCase();
@@ -221,6 +241,7 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
           nickname: '运动者',
           weeklyGoal: 4,
           focusSports: [...CORE_SPORTS],
+          customSports: [],
         });
         showToast('示例数据已清空，出发吧！');
       },
@@ -264,7 +285,17 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
 
       <section className="profile-card">
         <div className="profile-avatar" aria-hidden="true">
-          {initial}
+          {account?.avatarUrl && !avatarFailed ? (
+            <img
+              className="profile-avatar-img"
+              src={account.avatarUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            initial
+          )}
         </div>
         <div className="profile-info">
           {editingName ? (
@@ -313,6 +344,15 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             </span>
             <span className="soft-pill">加入 {joinedDays} 天</span>
             <span className="soft-pill">已点亮 {unlockedCount} 枚徽章</span>
+            {account ? (
+              <span
+                className="soft-pill profile-handle"
+                title={account.id ? `GitHub ID ${account.id}` : 'GitHub 账号'}
+              >
+                @{account.login}
+              </span>
+            ) : null}
+            {account?.id ? <span className="soft-pill">ID {account.id}</span> : null}
           </div>
         </div>
       </section>
@@ -390,10 +430,10 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
         <div className="panel-head">
           <div>
             <h2>训练热力图</h2>
-            <p>过去 18 周的每一次出发，点击格子查看当天详情</p>
+            <p>从第一次打卡到今天的每一次出发，点击格子查看当天详情</p>
           </div>
         </div>
-        <Heatmap workouts={workouts} weeks={18} />
+        <Heatmap workouts={workouts} weeks={18} customSports={customSports} />
       </section>
 
       <section className="panel">
@@ -404,28 +444,29 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
           </div>
         </div>
         <ul className="sport-totals">
-          {SPORT_IDS.map((id) => {
-            const sport = SPORTS[id];
+          {visibleSports.map((id) => {
+            const sport = sportConfig(id, customSports);
             const s = stats.bySport[id];
+            const sessions = s?.sessions ?? 0;
             return (
               <li
                 key={id}
-                className={`sport-total-row ${s.sessions === 0 ? 'is-empty' : ''}`}
+                className={`sport-total-row ${sessions === 0 ? 'is-empty' : ''}`}
                 style={{ '--c': sport.color, '--c-soft': sport.soft } as CSSProperties}
               >
                 <span className="sport-total-icon">
-                  <SportGlyph sport={id} size={18} />
+                  <SportGlyph icon={sport.icon} size={18} />
                 </span>
                 <span className="sport-total-main">
                   <strong>{sport.name}</strong>
                   <small>
-                    {s.sessions > 0
-                      ? `${s.sessions} 次 · ${formatDuration(s.durationMin)}`
+                    {s && sessions > 0
+                      ? `${sessions} 次 · ${formatDuration(s.durationMin)}`
                       : '尚未开始'}
                   </small>
                 </span>
                 <span className="sport-total-value">
-                  {s.sessions > 0 ? formatSportTotal(id, s) : '—'}
+                  {s && sessions > 0 ? formatSportTotal(id, s, customSports) : '—'}
                 </span>
               </li>
             );
@@ -476,6 +517,24 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
         </div>
 
         <div className="setting-list">
+          <button
+            type="button"
+            className="setting-row is-button"
+            onClick={() => setCustomOpen(true)}
+          >
+            <span className="setting-icon">
+              <Dumbbell size={18} />
+            </span>
+            <div className="setting-text">
+              <strong>自定义运动类型</strong>
+              <small>
+                {customSports.length > 0
+                  ? `已创建 ${customSports.length} 个 · 点击管理`
+                  : '添加专属项目，记录每一种热爱'}
+              </small>
+            </div>
+            <ChevronRight size={17} className="setting-chevron" />
+          </button>
           <button type="button" className="setting-row is-button" onClick={() => setCloudOpen(true)}>
             <span className="setting-icon">
               {cloud.configured ? <CloudCheck size={18} /> : <Cloud size={18} />}
@@ -575,6 +634,16 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             : '数据仅保存在本机浏览器，可在设置中开启 GitHub 云端同步。'}
         </p>
       </footer>
+
+      {customOpen ? (
+        <CustomSportsSheet
+          customSports={customSports}
+          workouts={workouts}
+          onClose={() => setCustomOpen(false)}
+          askConfirm={askConfirm}
+          showToast={showToast}
+        />
+      ) : null}
 
       {cloudOpen ? (
         <CloudSyncSheet

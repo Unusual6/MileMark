@@ -4,6 +4,7 @@
  * 前端只接触一次性 code 与最终令牌。
  */
 import { getOAuthConfig, type OAuthConfig } from './oauthConfig';
+import type { AccountInfo } from '../types';
 
 export const OAUTH_STATE_KEY = 'milemark-oauth-state-v1';
 export const DEFAULT_SYNC_REPO = 'milemark-data';
@@ -134,6 +135,7 @@ export async function exchangeOAuthCode(
 }
 
 export interface GitHubAccount {
+  id: number | null;
   login: string;
   name: string | null;
   avatarUrl: string | null;
@@ -152,7 +154,7 @@ export async function fetchGitHubAccount(token: string): Promise<GitHubAccount> 
   if (!res.ok) {
     throw new OAuthError(`读取 GitHub 账号信息失败（${res.status}）`, 'api_error');
   }
-  let data: { login?: unknown; name?: unknown; avatar_url?: unknown };
+  let data: { id?: unknown; login?: unknown; name?: unknown; avatar_url?: unknown };
   try {
     data = (await res.json()) as typeof data;
   } catch {
@@ -162,10 +164,27 @@ export async function fetchGitHubAccount(token: string): Promise<GitHubAccount> 
     throw new OAuthError('GitHub 返回的账号信息异常', 'bad_response');
   }
   return {
+    id: typeof data.id === 'number' && Number.isFinite(data.id) && data.id > 0 ? data.id : null,
     login: data.login,
     name: typeof data.name === 'string' ? data.name : null,
     avatarUrl: typeof data.avatar_url === 'string' ? data.avatar_url : null,
   };
+}
+
+/** 把 GitHub 账号信息转为随云端同步的账号档案 */
+export function accountFromGitHub(
+  account: GitHubAccount,
+  updatedAt = Date.now(),
+): AccountInfo {
+  const info: AccountInfo = {
+    provider: 'github',
+    id: account.id,
+    login: account.login,
+    updatedAt,
+  };
+  if (account.name) info.name = account.name;
+  if (account.avatarUrl) info.avatarUrl = account.avatarUrl;
+  return info;
 }
 
 export interface SyncRepoTarget {

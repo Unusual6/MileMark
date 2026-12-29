@@ -23,6 +23,8 @@ interface MockOptions {
   existingRepo?: { private: boolean; default_branch?: string } | null;
   /** 非 0 时 PUT 同步文件返回该状态码 */
   putFailure?: number;
+  /** 非 0 时 GET /user 返回该状态码 */
+  userFailure?: number;
   exchangeResponse?: { status: number; body: unknown };
 }
 
@@ -65,7 +67,11 @@ function installFetchMock(options: MockOptions = {}) {
 
     // GitHub API
     if (method === 'GET' && path === '/user') {
+      if (options.userFailure) {
+        return jsonResponse({ message: 'boom' }, options.userFailure);
+      }
       return jsonResponse({
+        id: 583231,
         login: 'octocat',
         name: 'The Octocat',
         avatar_url: 'https://img.example/octo.png',
@@ -115,9 +121,10 @@ let session: MemoryStorage;
 async function setupModules() {
   const oauth = await import('../lib/oauth');
   const login = await import('./githubLogin');
+  const app = await import('./useAppState');
   const notices: OAuthNotice[] = [];
   oauth.subscribeOAuthNotice((notice) => notices.push(notice));
-  return { oauth, login, notices };
+  return { oauth, login, app, notices };
 }
 
 function readConfig(): Record<string, unknown> | null {
@@ -145,7 +152,7 @@ describe('GitHub 登录回调处理', () => {
     const { replaceState } = stubBrowser(CALLBACK_HREF);
     session.setItem(STATE_KEY, 'state-ok');
     const mock = installFetchMock();
-    const { login, notices } = await setupModules();
+    const { login, notices, app } = await setupModules();
 
     await login.completeGitHubLogin();
 
@@ -170,6 +177,16 @@ describe('GitHub 登录回调处理', () => {
     expect(mock.putBodies).toHaveLength(1);
     const envelope = JSON.parse(decodeBase64Utf8(mock.putBodies[0].content)) as CloudEnvelope;
     expect(envelope.app).toBe('MileMark');
+    // 账号 ID 与头像写入本机并随首次同步上传到云端
+    expect(envelope.account).toMatchObject({
+      provider: 'github',
+      id: 583231,
+      login: 'octocat',
+      name: 'The Octocat',
+      avatarUrl: 'https://img.example/octo.png',
+    });
+    expect(typeof envelope.account?.updatedAt).toBe('number');
+    expect(app.getAppState().account).toEqual(envelope.account);
 
     const config = readConfig();
     expect(config).toMatchObject({
@@ -294,6 +311,21 @@ describe('GitHub 登录回调处理', () => {
       { ok: false, text: 'GitHub 授权码无效或已过期，请重新登录' },
     ]);
     expect(mock.calls.map((c) => new URL(c.url).pathname)).toEqual(['/exchange']);
+    expect(readConfig()).toBeNull();
+  });
+
+  test('读取账号信息失败时中止登录并提示错误', async () => {
+    stubBrowser(CALLBACK_HREF);
+    session.setItem(STATE_KEY, 'state-ok');
+    installFetchMock({ userFailure: 500 });
+    const { login, notices, app } = await setupModules();
+
+    await login.completeGitHubLogin();
+
+    expect(notices).toEqual([
+      { ok: false, text: expect.stringContaining('读取 GitHub 账号信息失败（500）') },
+    ]);
+    expect(app.getAppState().account).toBeNull();
     expect(readConfig()).toBeNull();
   });
 

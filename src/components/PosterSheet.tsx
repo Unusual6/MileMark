@@ -60,8 +60,17 @@ export function PosterSheet({ state, stats, badges, onClose, onExportJSON, showT
         stats,
         badges,
         workouts,
+        customSports: profile.customSports ?? [],
       }),
-    [profile.nickname, profile.joinedAt, profile.isDemo, stats, badges, workouts],
+    [
+      profile.nickname,
+      profile.joinedAt,
+      profile.isDemo,
+      profile.customSports,
+      stats,
+      badges,
+      workouts,
+    ],
   );
 
   useEffect(() => {

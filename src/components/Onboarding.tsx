@@ -9,7 +9,7 @@ import {
   TrendingUp,
   Trophy,
 } from 'lucide-react';
-import { CORE_SPORTS, SPORTS, SPORT_IDS } from '../data/sports';
+import { CORE_SPORTS, PRESET_SPORT_IDS, SPORTS } from '../data/sports';
 import { actions } from '../store/useAppState';
 import type { SportId } from '../types';
 import { LogoMark, SportGlyph } from './glyphs';
@@ -27,7 +27,7 @@ export function Onboarding() {
     setError('');
     setFocus((prev) => {
       if (prev.includes(id)) return prev.filter((s) => s !== id);
-      return SPORT_IDS.filter((s) => s === id || prev.includes(s));
+      return PRESET_SPORT_IDS.filter((s) => s === id || prev.includes(s));
     });
   }
 
@@ -56,12 +56,12 @@ export function Onboarding() {
             刻成看得见的<span>里程碑</span>
           </h1>
           <p className="ob-lead">
-            跑步、游泳、滑雪、引体向上……记录每一次出发，让坚持被看见。
+            游泳、滑雪、引体向上、徒步，还能自定义专属项目……记录每一次出发，让坚持被看见。
           </p>
         </div>
 
         <div className="ob-sports" aria-hidden="true">
-          {SPORT_IDS.map((id, i) => {
+          {PRESET_SPORT_IDS.map((id, i) => {
             const s = SPORTS[id];
             return (
               <span
@@ -76,7 +76,7 @@ export function Onboarding() {
                   } as CSSProperties
                 }
               >
-                <SportGlyph sport={id} size={21} />
+                <SportGlyph icon={s.icon} size={21} />
                 <em>{s.name}</em>
               </span>
             );
@@ -90,7 +90,7 @@ export function Onboarding() {
             </span>
             <div>
               <strong>轻松打卡</strong>
-              <small>四项核心运动 + 骑行、徒步，自动计算配速与消耗</small>
+              <small>预设运动 + 自定义专属项目，自动计算配速与消耗</small>
             </div>
           </li>
           <li>
@@ -98,8 +98,8 @@ export function Onboarding() {
               <Trophy size={18} />
             </span>
             <div>
-              <strong>36 枚里程碑</strong>
-              <small>从第一个引体到全马传奇，解锁瞬间都有专属庆祝</small>
+              <strong>27 枚里程碑</strong>
+              <small>从第一个引体到雪山大神，解锁瞬间都有专属庆祝</small>
             </div>
           </li>
           <li>
@@ -168,7 +168,7 @@ export function Onboarding() {
             常练项目 <span className="opt">可多选</span>
           </span>
           <div className="ob-sport-grid">
-            {SPORT_IDS.map((id) => {
+            {PRESET_SPORT_IDS.map((id) => {
               const s = SPORTS[id];
               const active = focus.includes(id);
               return (
@@ -182,7 +182,7 @@ export function Onboarding() {
                 >
                   <span className="ob-sport-check">{active ? <Check size={12} strokeWidth={3.2} /> : null}</span>
                   <span className="ob-sport-icon">
-                    <SportGlyph sport={id} size={20} />
+                    <SportGlyph icon={s.icon} size={20} />
                   </span>
                   <span className="ob-sport-name">{s.name}</span>
                 </button>

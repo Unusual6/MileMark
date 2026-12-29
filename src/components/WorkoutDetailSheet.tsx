@@ -1,29 +1,36 @@
 import type { CSSProperties } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import {
-  SPORTS,
   moodMeta,
   primaryMetric,
+  sportConfig,
   workoutDetailItems,
   workoutTitle,
 } from '../data/sports';
 import { formatFullDate, weekdayShort } from '../lib/date';
-import type { Workout } from '../types';
+import type { CustomSport, Workout } from '../types';
 import { MoodGlyph, SportGlyph } from './glyphs';
 import { Sheet } from './Sheet';
 
 interface Props {
   workout: Workout;
+  customSports?: readonly CustomSport[];
   onClose: () => void;
   onEdit: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
 }
 
-export function WorkoutDetailSheet({ workout, onClose, onEdit, onDelete }: Props) {
-  const sport = SPORTS[workout.sport];
-  const primary = primaryMetric(workout);
+export function WorkoutDetailSheet({
+  workout,
+  customSports = [],
+  onClose,
+  onEdit,
+  onDelete,
+}: Props) {
+  const sport = sportConfig(workout.sport, customSports);
+  const primary = primaryMetric(workout, customSports);
   const mood = moodMeta(workout.mood);
-  const items = workoutDetailItems(workout);
+  const items = workoutDetailItems(workout, customSports);
   const style = {
     '--c': sport.color,
     '--c-soft': sport.soft,
@@ -53,7 +60,7 @@ export function WorkoutDetailSheet({ workout, onClose, onEdit, onDelete }: Props
         <div className="detail-hero">
           <div className="detail-hero-top">
             <span className="detail-sport">
-              <SportGlyph sport={workout.sport} size={17} />
+              <SportGlyph icon={sport.icon} size={17} />
               {sport.name}
               <small>{sport.en}</small>
             </span>
@@ -69,9 +76,9 @@ export function WorkoutDetailSheet({ workout, onClose, onEdit, onDelete }: Props
             <span className="num">{primary.value}</span>
             <span className="unit">{primary.unit}</span>
           </div>
-          <p className="detail-title">{workoutTitle(workout)}</p>
+          <p className="detail-title">{workoutTitle(workout, customSports)}</p>
           <span className="detail-watermark" aria-hidden="true">
-            <SportGlyph sport={workout.sport} size={132} strokeWidth={1.4} />
+            <SportGlyph icon={sport.icon} size={132} strokeWidth={1.4} />
           </span>
         </div>
 

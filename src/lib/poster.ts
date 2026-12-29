@@ -1,6 +1,6 @@
 import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
-import { SPORTS, SPORT_IDS, formatSportTotal } from '../data/sports';
-import type { SportId, Workout } from '../types';
+import { formatSportTotal, sportConfig, visibleSportIds } from '../data/sports';
+import type { CustomSport, SportId, Workout } from '../types';
 import { diffDays, formatHours, toKey, todayKey } from './date';
 import { formatInt } from './format';
 import { buildHeatmap, type HeatmapData, type OverallStats } from './stats';
@@ -93,11 +93,12 @@ export interface PosterInput {
   stats: OverallStats;
   badges: BadgeStatus[];
   workouts: Workout[];
+  customSports?: readonly CustomSport[];
   today?: string;
 }
 
 export function buildPosterModel(input: PosterInput): PosterModel {
-  const { nickname, joinedAt, isDemo = false, stats, badges, workouts } = input;
+  const { nickname, joinedAt, isDemo = false, stats, badges, workouts, customSports = [] } = input;
   const today = input.today ?? todayKey();
   const unlocked = countUnlocked(badges);
   const levelInfo = getLevelInfo(unlocked);
@@ -111,17 +112,33 @@ export function buildPosterModel(input: PosterInput): PosterModel {
     { label: '活跃天数', value: formatInt(stats.activeDays), unit: '天' },
   ];
 
-  const sportRows: PosterSportRow[] = SPORT_IDS.map((id) => {
-    const s = stats.bySport[id];
-    return {
-      id,
-      name: SPORTS[id].name,
-      color: SPORTS[id].color,
-      sessions: s.sessions,
-      total: s.sessions > 0 ? formatSportTotal(id, s) : '—',
-      share: stats.totalSessions > 0 ? s.sessions / stats.totalSessions : 0,
-    };
-  });
+  // 海报最多展示 6 行：有记录的按次数降序优先，不足时用其余可见项目补齐
+  const visible = visibleSportIds(customSports, workouts.map((w) => w.sport));
+  const present = visible
+    .filter((id) => (stats.bySport[id]?.sessions ?? 0) > 0)
+    .sort((a, b) => (stats.bySport[b]?.sessions ?? 0) - (stats.bySport[a]?.sessions ?? 0));
+  const picked = new Set<SportId>(present.slice(0, 6));
+  if (picked.size < 6) {
+    for (const id of visible) {
+      if (picked.size >= 6) break;
+      picked.add(id);
+    }
+  }
+  const sportRows: PosterSportRow[] = visible
+    .filter((id) => picked.has(id))
+    .map((id) => {
+      const cfg = sportConfig(id, customSports);
+      const s = stats.bySport[id];
+      const sessions = s?.sessions ?? 0;
+      return {
+        id,
+        name: cfg.name,
+        color: cfg.color,
+        sessions,
+        total: s && sessions > 0 ? formatSportTotal(id, s, customSports) : '—',
+        share: stats.totalSessions > 0 ? sessions / stats.totalSessions : 0,
+      };
+    });
 
   const heatmap = buildHeatmap(workouts, POSTER_HEATMAP_WEEKS, today);
 
@@ -671,9 +688,9 @@ export async function drawPoster(canvas: HTMLCanvasElement, model: PosterModel):
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('当前浏览器不支持 Canvas 绘制');
 
-  const sample = `${FONT_SAMPLE}${model.nickname}${model.heatmap.labels
-    .map((l) => l.text)
-    .join('')}`;
+  const sample = `${FONT_SAMPLE}${model.nickname}${model.sportRows
+    .map((r) => r.name)
+    .join('')}${model.heatmap.labels.map((l) => l.text).join('')}`;
   await ensureFonts(sample);
 
   canvas.width = POSTER_WIDTH;

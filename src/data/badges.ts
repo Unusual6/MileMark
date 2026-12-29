@@ -1,8 +1,8 @@
-import type { SportId, Workout } from '../types';
+import type { CustomSport, PresetSportId, SportId, Workout } from '../types';
 import { computeStats, type OverallStats } from '../lib/stats';
 import { formatInt, trimNum } from '../lib/format';
 
-export type BadgeCategory = 'habit' | SportId;
+export type BadgeCategory = 'habit' | PresetSportId;
 export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'diamond' | 'special';
 
 export type BadgeIconName =
@@ -36,9 +36,6 @@ export type BadgeIconName =
   | 'zap'
   | 'hammer'
   | 'crown'
-  | 'bike'
-  | 'gauge'
-  | 'rocket'
   | 'trees'
   | 'signpost'
   | 'mountain';
@@ -140,7 +137,7 @@ export const BADGES: BadgeDef[] = [
   {
     id: 'all-round',
     name: '四项全能',
-    desc: '跑步、游泳、滑雪、引体均有打卡记录',
+    desc: '游泳、滑雪、引体向上、徒步均有打卡记录',
     category: 'habit',
     tier: 'special',
     icon: 'sparkles',
@@ -148,67 +145,6 @@ export const BADGES: BadgeDef[] = [
     metric: { type: 'coreSports', target: 4 },
   },
 
-  // ── 跑步 ──────────────────────────────────────────────
-  {
-    id: 'run-5k',
-    name: '五公里破壁',
-    desc: '单次跑步达到 5 公里',
-    category: 'run',
-    tier: 'bronze',
-    icon: 'flag',
-    unit: 'km',
-    metric: { type: 'maxDistance', sport: 'run', target: 5 },
-  },
-  {
-    id: 'run-10k',
-    name: '十公里俱乐部',
-    desc: '单次跑步达到 10 公里',
-    category: 'run',
-    tier: 'silver',
-    icon: 'route',
-    unit: 'km',
-    metric: { type: 'maxDistance', sport: 'run', target: 10 },
-  },
-  {
-    id: 'run-half',
-    name: '半马勋章',
-    desc: '单次跑步完成半程马拉松 21.1 公里',
-    category: 'run',
-    tier: 'gold',
-    icon: 'award',
-    unit: 'km',
-    metric: { type: 'maxDistance', sport: 'run', target: 21.0975 },
-  },
-  {
-    id: 'run-100',
-    name: '百公里跑者',
-    desc: '累计跑步里程达到 100 公里',
-    category: 'run',
-    tier: 'gold',
-    icon: 'milestone',
-    unit: 'km',
-    metric: { type: 'totalDistance', sport: 'run', target: 100 },
-  },
-  {
-    id: 'run-full',
-    name: '全马传奇',
-    desc: '单次跑步完成全程马拉松 42.2 公里',
-    category: 'run',
-    tier: 'diamond',
-    icon: 'medal',
-    unit: 'km',
-    metric: { type: 'maxDistance', sport: 'run', target: 42.195 },
-  },
-  {
-    id: 'run-500',
-    name: '千里之行',
-    desc: '累计跑步里程达到 500 公里',
-    category: 'run',
-    tier: 'diamond',
-    icon: 'infinity',
-    unit: 'km',
-    metric: { type: 'totalDistance', sport: 'run', target: 500 },
-  },
 
   // ── 游泳 ──────────────────────────────────────────────
   {
@@ -396,37 +332,6 @@ export const BADGES: BadgeDef[] = [
     metric: { type: 'totalReps', sport: 'pullup', target: 3000 },
   },
 
-  // ── 骑行 ──────────────────────────────────────────────
-  {
-    id: 'cycle-50',
-    name: '追风骑手',
-    desc: '累计骑行达到 50 公里',
-    category: 'cycle',
-    tier: 'bronze',
-    icon: 'bike',
-    unit: 'km',
-    metric: { type: 'totalDistance', sport: 'cycle', target: 50 },
-  },
-  {
-    id: 'cycle-100',
-    name: '百公里骑行',
-    desc: '单次骑行达到 100 公里',
-    category: 'cycle',
-    tier: 'gold',
-    icon: 'gauge',
-    unit: 'km',
-    metric: { type: 'maxDistance', sport: 'cycle', target: 100 },
-  },
-  {
-    id: 'cycle-500',
-    name: '骑行千里',
-    desc: '累计骑行达到 500 公里',
-    category: 'cycle',
-    tier: 'diamond',
-    icon: 'rocket',
-    unit: 'km',
-    metric: { type: 'totalDistance', sport: 'cycle', target: 500 },
-  },
 
   // ── 徒步 ──────────────────────────────────────────────
   {
@@ -463,21 +368,17 @@ export const BADGES: BadgeDef[] = [
 
 export const CATEGORY_LABELS: Record<BadgeCategory, string> = {
   habit: '坚持',
-  run: '跑步',
   swim: '游泳',
   ski: '滑雪',
   pullup: '引体',
-  cycle: '骑行',
   hike: '徒步',
 };
 
 export const CATEGORY_ORDER: BadgeCategory[] = [
   'habit',
-  'run',
   'swim',
   'ski',
   'pullup',
-  'cycle',
   'hike',
 ];
 
@@ -537,8 +438,9 @@ export function getMetricValue(
     default:
       break;
   }
-  const sport = metric.sport ?? 'run';
+  const sport = metric.sport ?? 'swim';
   const s = stats.bySport[sport];
+  if (!s) return 0;
   switch (metric.type) {
     case 'sessions':
       return s.sessions;
@@ -620,7 +522,10 @@ export function progressPercent(status: BadgeStatus): number {
 }
 
 /** 按时间顺序回放记录，计算每枚徽章首次解锁的日期 */
-export function computeUnlockDates(workouts: Workout[]): Record<string, string> {
+export function computeUnlockDates(
+  workouts: Workout[],
+  customSports: readonly CustomSport[] = [],
+): Record<string, string> {
   const sorted = [...workouts].sort((a, b) => {
     if (a.date !== b.date) return a.date < b.date ? -1 : 1;
     return a.createdAt - b.createdAt;
@@ -631,7 +536,7 @@ export function computeUnlockDates(workouts: Workout[]): Record<string, string> 
   for (const w of sorted) {
     prefix.push(w);
     if (remaining <= 0) break;
-    const statuses = evaluateBadges(computeStats(prefix));
+    const statuses = evaluateBadges(computeStats(prefix, undefined, customSports));
     for (const s of statuses) {
       if (s.unlocked && !result[s.id]) {
         result[s.id] = w.date;
@@ -662,10 +567,10 @@ export interface LevelDef {
 
 export const LEVELS: LevelDef[] = [
   { level: 1, name: '初行者', en: 'ROOKIE', min: 0 },
-  { level: 2, name: '进阶者', en: 'BUILDER', min: 5 },
-  { level: 3, name: '挑战者', en: 'CHALLENGER', min: 12 },
-  { level: 4, name: '突破者', en: 'BREAKER', min: 20 },
-  { level: 5, name: '传奇', en: 'LEGEND', min: 28 },
+  { level: 2, name: '进阶者', en: 'BUILDER', min: 4 },
+  { level: 3, name: '挑战者', en: 'CHALLENGER', min: 9 },
+  { level: 4, name: '突破者', en: 'BREAKER', min: 15 },
+  { level: 5, name: '传奇', en: 'LEGEND', min: 21 },
 ];
 
 export interface LevelInfo {

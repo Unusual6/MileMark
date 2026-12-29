@@ -1,12 +1,14 @@
-import { useId, useMemo, useState, type CSSProperties } from 'react';
-import { SPORTS } from '../data/sports';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { sportConfig } from '../data/sports';
 import { formatDuration, formatMonthDay, todayKey, weekdayShort } from '../lib/date';
 import {
   buildHeatmap,
+  heatmapWeeksFor,
   type HeatLevel,
   type MonthlyPoint,
 } from '../lib/stats';
-import type { Workout } from '../types';
+import type { CustomSport, Workout } from '../types';
+import { SportGlyph } from './glyphs';
 
 // ── 本周进度环 ────────────────────────────────────────────
 
@@ -171,21 +173,55 @@ export function MonthlyBars({ points }: { points: MonthlyPoint[] }) {
 const MINI_WEEKDAYS = ['一', '', '三', '', '五', '', '日'];
 const LEVELS: HeatLevel[] = [0, 1, 2, 3, 4];
 
-export function Heatmap({ workouts, weeks = 18 }: { workouts: Workout[]; weeks?: number }) {
-  const today = todayKey();
-  const data = useMemo(() => buildHeatmap(workouts, weeks, today), [workouts, weeks, today]);
+export function Heatmap({
+  workouts,
+  weeks = 18,
+  customSports = [],
+  today = todayKey(),
+}: {
+  workouts: Workout[];
+  weeks?: number;
+  customSports?: readonly CustomSport[];
+  today?: string;
+}) {
+  // 固定窗口之外更早的打卡自动向前扩展周数，保证历史月份也能看到
+  const totalWeeks = useMemo(
+    () => heatmapWeeksFor(workouts, weeks, today),
+    [workouts, weeks, today],
+  );
+  const data = useMemo(
+    () => buildHeatmap(workouts, totalWeeks, today),
+    [workouts, totalWeeks, today],
+  );
   const [selected, setSelected] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // 默认滚动到最右侧（最近的日期）
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [totalWeeks]);
+
+  const range = useMemo(() => {
+    const first = data.columns[0]?.days[0]?.date;
+    if (!first) return '';
+    const a = first.slice(0, 7).replace('-', '.');
+    const b = today.slice(0, 7).replace('-', '.');
+    return a === b ? a : `${a} – ${b}`;
+  }, [data.columns, today]);
 
   const caption = useMemo(() => {
-    if (!selected) return `过去 ${weeks} 周 · 活跃 ${data.activeDays} 天`;
+    if (!selected) return `${range} · 活跃 ${data.activeDays} 天`;
     const cell = data.columns.flatMap((col) => col.days).find((d) => d.date === selected);
     if (!cell) return '';
     const dayWorkouts = workouts.filter((w) => w.date === selected);
     const dateText = `${formatMonthDay(selected)} ${weekdayShort(selected)}`;
     if (dayWorkouts.length === 0) return `${dateText} · 休息日`;
-    const names = [...new Set(dayWorkouts.map((w) => SPORTS[w.sport].name))].join('、');
+    const names = [
+      ...new Set(dayWorkouts.map((w) => sportConfig(w.sport, customSports).name)),
+    ].join('、');
     return `${dateText} · ${names} · ${cell.sessions} 次 / ${formatDuration(cell.minutes)}`;
-  }, [data, selected, weeks, workouts]);
+  }, [customSports, data, range, selected, workouts]);
 
   const cells = data.columns.flatMap((col) => col.days);
 
@@ -197,39 +233,67 @@ export function Heatmap({ workouts, weeks = 18 }: { workouts: Workout[]; weeks?:
             <span key={i}>{label}</span>
           ))}
         </div>
-        <div className="heatmap-main">
-          <div
-            className="heatmap-months"
-            style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}
-            aria-hidden="true"
-          >
-            {data.labels.map((l) => (
-              <span
-                key={l.index}
-                style={{ gridColumn: `${l.index + 1} / span ${l.index >= weeks - 1 ? 1 : 2}` }}
-              >
-                {l.text}
-              </span>
-            ))}
-          </div>
-          <div
-            className="heatmap-grid"
-            style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}
-          >
-            {cells.map((cell) => (
-              <button
-                key={cell.date}
-                type="button"
-                disabled={cell.isFuture}
-                className={`heat-cell level-${cell.level} ${cell.isFuture ? 'is-future' : ''} ${
-                  selected === cell.date ? 'is-selected' : ''
-                }`}
-                aria-label={`${formatMonthDay(cell.date)}，${
-                  cell.sessions > 0 ? `${cell.sessions} 次训练` : '休息日'
-                }`}
-                onClick={() => setSelected((prev) => (prev === cell.date ? null : cell.date))}
-              />
-            ))}
+        <div className="heatmap-main" ref={scrollRef}>
+          <div className="heatmap-scroll">
+            <div
+              className="heatmap-months"
+              style={{ gridTemplateColumns: `repeat(${totalWeeks}, var(--heat-cell))` }}
+              aria-hidden="true"
+            >
+              {data.labels.map((l) => (
+                <span
+                  key={`${l.index}-${l.text}`}
+                  style={{
+                    gridColumn: `${l.index + 1} / span ${l.index >= totalWeeks - 1 ? 1 : 2}`,
+                  }}
+                >
+                  {l.text}
+                </span>
+              ))}
+            </div>
+            <div
+              className="heatmap-grid"
+              style={{ gridTemplateColumns: `repeat(${totalWeeks}, var(--heat-cell))` }}
+            >
+              {cells.map((cell) => {
+                const cellSports = cell.sports;
+                return (
+                  <button
+                    key={cell.date}
+                    type="button"
+                    disabled={cell.isFuture}
+                    className={`heat-cell level-${cell.level} ${cell.isFuture ? 'is-future' : ''} ${
+                      selected === cell.date ? 'is-selected' : ''
+                    }`}
+                    aria-label={`${formatMonthDay(cell.date)}，${
+                      cell.sessions > 0 ? `${cell.sessions} 次训练` : '休息日'
+                    }`}
+                    onClick={() => setSelected((prev) => (prev === cell.date ? null : cell.date))}
+                  >
+                    {cellSports.length > 0 ? (
+                      <span className="heat-cell-icons" aria-hidden="true">
+                        {cellSports.map((id) => {
+                          const cfg = sportConfig(id, customSports);
+                          return (
+                            <span
+                              key={id}
+                              className="heat-sport"
+                              style={{ '--sc': cfg.color } as CSSProperties}
+                            >
+                              <SportGlyph
+                                icon={cfg.icon}
+                                size={cellSports.length >= 3 ? 7 : cellSports.length === 2 ? 9 : 14}
+                                strokeWidth={2.4}
+                              />
+                            </span>
+                          );
+                        })}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

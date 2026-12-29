@@ -19,6 +19,7 @@ import {
   syncNow,
   useCloudSync,
 } from '../store/cloudSync';
+import { useAppState } from '../store/useAppState';
 import { Sheet, type ConfirmOptions } from './Sheet';
 
 interface Props {
@@ -29,6 +30,7 @@ interface Props {
 
 export function CloudSyncSheet({ onClose, askConfirm, showToast }: Props) {
   const status = useCloudSync();
+  const account = useAppState().account;
   const oauthEnabled = isGitHubLoginAvailable();
   const [owner, setOwner] = useState(status.target?.owner ?? '');
   const [repo, setRepo] = useState(status.target?.repo ?? 'milemark-data');
@@ -202,7 +204,10 @@ export function CloudSyncSheet({ onClose, askConfirm, showToast }: Props) {
             <dl className="cloud-meta">
               <div>
                 <dt>登录方式</dt>
-                <dd>{oauthMode ? 'GitHub 账号授权' : 'Fine-grained Token'}</dd>
+                <dd>
+                  {oauthMode ? 'GitHub 账号授权' : 'Fine-grained Token'}
+                  {account ? ` · @${account.login}${account.id ? ` (ID ${account.id})` : ''}` : ''}
+                </dd>
               </div>
               <div>
                 <dt>仓库</dt>

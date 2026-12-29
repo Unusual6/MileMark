@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { Plus } from 'lucide-react';
 import { SportGlyph } from '../components/glyphs';
 import { WorkoutCard } from '../components/WorkoutCard';
-import { SPORTS, SPORT_IDS } from '../data/sports';
+import { sportConfig, visibleSportIds } from '../data/sports';
 import {
   addDays,
   formatHours,
@@ -13,21 +13,33 @@ import {
 } from '../lib/date';
 import { formatInt } from '../lib/format';
 import { groupByDate, groupByMonth, type OverallStats } from '../lib/stats';
-import type { SportId, Workout } from '../types';
+import type { CustomSport, SportId, Workout } from '../types';
 
 interface Props {
   workouts: Workout[];
   stats: OverallStats;
+  customSports?: readonly CustomSport[];
   onOpenLog: (sport?: SportId) => void;
   onOpenDetail: (id: string) => void;
 }
 
 type Filter = 'all' | SportId;
 
-export function RecordsPage({ workouts, stats, onOpenLog, onOpenDetail }: Props) {
+export function RecordsPage({
+  workouts,
+  stats,
+  customSports = [],
+  onOpenLog,
+  onOpenDetail,
+}: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const today = todayKey();
   const yesterday = addDays(today, -1);
+
+  const visibleSports = useMemo(
+    () => visibleSportIds(customSports, workouts.map((w) => w.sport)),
+    [customSports, workouts],
+  );
 
   const counts = useMemo(() => {
     const map = new Map<SportId, number>();
@@ -96,8 +108,8 @@ export function RecordsPage({ workouts, stats, onOpenLog, onOpenDetail }: Props)
             全部
             <span>{workouts.length}</span>
           </button>
-          {SPORT_IDS.map((id) => {
-            const sport = SPORTS[id];
+          {visibleSports.map((id) => {
+            const sport = sportConfig(id, customSports);
             const count = counts.get(id) ?? 0;
             return (
               <button
@@ -109,7 +121,7 @@ export function RecordsPage({ workouts, stats, onOpenLog, onOpenDetail }: Props)
                 style={{ '--sc': sport.color } as CSSProperties}
                 onClick={() => setFilter(id)}
               >
-                <SportGlyph sport={id} size={15} />
+                <SportGlyph icon={sport.icon} size={15} />
                 {sport.name}
                 <span>{count}</span>
               </button>
@@ -127,9 +139,9 @@ export function RecordsPage({ workouts, stats, onOpenLog, onOpenDetail }: Props)
         />
       ) : filtered.length === 0 && filter !== 'all' ? (
         <EmptyRecords
-          title={`还没有${SPORTS[filter].name}记录`}
-          desc={`完成一次${SPORTS[filter].name}训练后，记录会出现在这里。`}
-          actionLabel={`记录${SPORTS[filter].name}`}
+          title={`还没有${sportConfig(filter, customSports).name}记录`}
+          desc={`完成一次${sportConfig(filter, customSports).name}训练后，记录会出现在这里。`}
+          actionLabel={`记录${sportConfig(filter, customSports).name}`}
           onAdd={() => onOpenLog(filter)}
         />
       ) : (
@@ -152,7 +164,12 @@ export function RecordsPage({ workouts, stats, onOpenLog, onOpenDetail }: Props)
                   </div>
                   <div className="workout-list">
                     {day.workouts.map((w) => (
-                      <WorkoutCard key={w.id} workout={w} onClick={() => onOpenDetail(w.id)} />
+                      <WorkoutCard
+                        key={w.id}
+                        workout={w}
+                        customSports={customSports}
+                        onClick={() => onOpenDetail(w.id)}
+                      />
                     ))}
                   </div>
                 </div>

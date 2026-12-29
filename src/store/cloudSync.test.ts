@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { decodeBase64Utf8, encodeBase64Utf8 } from '../lib/github';
+import { accountFromGitHub } from '../lib/oauth';
 import { buildEnvelope, envelopeToJson, type CloudEnvelope } from '../lib/sync';
 import { todayKey } from '../lib/date';
 import type { Workout } from '../types';
@@ -45,7 +46,10 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function installGitHubMock(initial: FakeFile | null): GitHubMock {
+function installGitHubMock(
+  initial: FakeFile | null,
+  options: { userStatus?: number } = {},
+): GitHubMock {
   let getCount = 0;
   const mock: GitHubMock = {
     file: initial,
@@ -59,6 +63,18 @@ function installGitHubMock(initial: FakeFile | null): GitHubMock {
     const method = (init.method ?? 'GET').toUpperCase();
     const headers = (init.headers ?? {}) as Record<string, string>;
     const path = url.pathname;
+
+    if (method === 'GET' && path === '/user') {
+      if (options.userStatus) {
+        return jsonResponse({ message: 'user error' }, options.userStatus);
+      }
+      return jsonResponse({
+        id: 583231,
+        login: 'me',
+        name: 'Mile Mark',
+        avatar_url: 'https://avatars.example/me.png',
+      });
+    }
 
     if (method === 'GET' && path.includes('/contents/')) {
       getCount += 1;
@@ -129,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('云同步引擎', () => {
@@ -153,6 +170,15 @@ describe('云同步引擎', () => {
     expect(envelope.app).toBe('MileMark');
     expect(envelope.schema).toBe(1);
     expect(envelope.workouts.map((w) => w.id)).toEqual([workout.id]);
+    expect(envelope.account).toMatchObject({
+      provider: 'github',
+      id: 583231,
+      login: 'me',
+      name: 'Mile Mark',
+      avatarUrl: 'https://avatars.example/me.png',
+    });
+    expect(typeof envelope.account?.updatedAt).toBe('number');
+    expect(app.getAppState().account).toEqual(envelope.account);
 
     const config = readConfig(storage);
     expect(config).toMatchObject({ owner: 'me', repo: 'milemark-data', branch: 'main', auth: 'token' });
@@ -196,6 +222,7 @@ describe('云同步引擎', () => {
         nickname: '云端昵称',
         weeklyGoal: 5,
         focusSports: ['swim'],
+        customSports: [],
         joinedAt: 500,
         onboarded: true,
         isDemo: false,
@@ -227,8 +254,10 @@ describe('云同步引擎', () => {
     );
   });
 
-  test('本机与云端一致时不重复写入', async () => {
+  test('本机与云端一致时不重复写入（包含账号信息）', async () => {
     const { app, cloud } = await loadModules();
+    const fixedNow = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
     app.actions.completeOnboarding({ nickname: '同步者', weeklyGoal: 4, focusSports: ['run'] });
     app.actions.addWorkout({
       sport: 'run',
@@ -238,17 +267,70 @@ describe('云同步引擎', () => {
       mood: 'good',
     });
     const state = app.getAppState();
+    const expectedAccount = accountFromGitHub(
+      {
+        id: 583231,
+        login: 'me',
+        name: 'Mile Mark',
+        avatarUrl: 'https://avatars.example/me.png',
+      },
+      fixedNow,
+    );
     const envelope = buildEnvelope({
       profile: state.profile,
       profileUpdatedAt: state.profileUpdatedAt,
       workouts: state.workouts,
       deletions: state.deletions,
+      account: expectedAccount,
     });
     const mock = installGitHubMock({ sha: 'same-sha', text: envelopeToJson(envelope) });
 
     const res = await cloud.configureCloud(TARGET);
     expect(res).toEqual({ ok: true });
     expect(mock.putBodies).toHaveLength(0);
+    expect(app.getAppState().account).toEqual(expectedAccount);
+  });
+
+  test('读取 GitHub 账号信息失败不阻塞 Token 连接', async () => {
+    const { app, cloud } = await loadModules();
+    app.actions.completeOnboarding({ nickname: '同步者', weeklyGoal: 4, focusSports: ['swim'] });
+    const mock = installGitHubMock(null, { userStatus: 500 });
+
+    const res = await cloud.configureCloud(TARGET);
+    expect(res).toEqual({ ok: true });
+    expect(app.getAppState().account).toBeNull();
+    expect(mock.putBodies).toHaveLength(1);
+    expect(readPutEnvelope(mock).account).toBeNull();
+  });
+
+  test('云端带有更新的账号信息时同步到本机并写回云端', async () => {
+    const { app, cloud } = await loadModules();
+    app.actions.completeOnboarding({ nickname: '同步者', weeklyGoal: 4, focusSports: ['swim'] });
+    const remoteAccount = {
+      provider: 'github' as const,
+      id: 42,
+      login: 'remote-user',
+      name: 'Remote',
+      avatarUrl: 'https://avatars.example/remote.png',
+      updatedAt: 9999999999999,
+    };
+    const remote: CloudEnvelope = {
+      app: 'MileMark',
+      schema: 1,
+      savedAt: 5000,
+      profile: app.getAppState().profile,
+      profileUpdatedAt: 1,
+      workouts: [],
+      deletions: {},
+      account: remoteAccount,
+    };
+    const mock = installGitHubMock({ sha: 'sha-remote', text: envelopeToJson(remote) });
+
+    const res = await cloud.configureCloud(TARGET);
+    expect(res).toEqual({ ok: true });
+    expect(app.getAppState().account).toEqual(remoteAccount);
+    expect(mock.putBodies).toHaveLength(1);
+    expect(readPutEnvelope(mock).account).toEqual(remoteAccount);
   });
 
   test('连接失败时回滚配置并返回可读错误', async () => {
@@ -323,6 +405,7 @@ describe('云同步引擎', () => {
         nickname: '云端',
         weeklyGoal: 4,
         focusSports: ['run'],
+        customSports: [],
         joinedAt: 500,
         onboarded: true,
         isDemo: false,
@@ -537,6 +620,7 @@ describe('云同步自动化', () => {
       profileUpdatedAt: state.profileUpdatedAt,
       workouts: [remoteWorkout],
       deletions: {},
+      account: state.account,
     });
     mock.file = { sha: 'remote-sha', text: envelopeToJson(envelope) };
 

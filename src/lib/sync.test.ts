@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CORE_SPORTS } from '../data/sports';
-import type { Profile, Workout } from '../types';
+import type { AccountInfo, Profile, Workout } from '../types';
 import {
   buildEnvelope,
   envelopeToJson,
@@ -15,6 +15,7 @@ function profile(patch: Partial<Profile> = {}): Profile {
     nickname: '运动者',
     weeklyGoal: 4,
     focusSports: [...CORE_SPORTS],
+    customSports: [],
     joinedAt: 1000,
     onboarded: true,
     isDemo: false,
@@ -41,6 +42,19 @@ function state(patch: Partial<SyncState> = {}): SyncState {
     profileUpdatedAt: 1000,
     workouts: [],
     deletions: {},
+    account: null,
+    ...patch,
+  };
+}
+
+function account(patch: Partial<AccountInfo> = {}): AccountInfo {
+  return {
+    provider: 'github',
+    id: 583231,
+    login: 'octocat',
+    name: 'The Octocat',
+    avatarUrl: 'https://img.example/octo.png',
+    updatedAt: 100,
     ...patch,
   };
 }
@@ -145,6 +159,28 @@ describe('mergeSyncStates', () => {
     const remote = state({ deletions: { ok: 100 } });
     expect(mergeSyncStates(local, remote).deletions).toEqual({ ok: 100 });
   });
+
+  test('账号信息（ID/头像）按 updatedAt 取较新一方，缺失时保留另一方', () => {
+    const local = state({ account: account({ login: 'local', updatedAt: 200 }) });
+    const remote = state({ account: account({ login: 'remote', updatedAt: 100 }) });
+    expect(mergeSyncStates(local, remote).account?.login).toBe('local');
+
+    remote.account = account({ login: 'remote', avatarUrl: 'https://img.example/new.png', updatedAt: 300 });
+    expect(mergeSyncStates(local, remote).account).toMatchObject({
+      login: 'remote',
+      avatarUrl: 'https://img.example/new.png',
+    });
+
+    remote.account = account({ login: 'remote', updatedAt: 200 });
+    expect(mergeSyncStates(local, remote).account?.login).toBe('local');
+
+    // 一方没有账号信息时直接采用另一方，避免云端旧数据覆盖本地登录态
+    remote.account = null;
+    expect(mergeSyncStates(local, remote).account?.login).toBe('local');
+    local.account = null;
+    remote.account = account({ login: 'remote', updatedAt: 100 });
+    expect(mergeSyncStates(local, remote).account?.login).toBe('remote');
+  });
 });
 
 describe('syncStatesEqual', () => {
@@ -174,6 +210,40 @@ describe('syncStatesEqual', () => {
     expect(syncStatesEqual(base, state({ workouts: [runWorkout('a')], deletions: { z: 1 } }))).toBe(
       false,
     );
+    expect(
+      syncStatesEqual(base, state({ workouts: [runWorkout('a')], account: account() })),
+    ).toBe(false);
+  });
+
+  test('账号头像或自定义运动变化时判定为不相等', () => {
+    const base = state({ account: account() });
+    expect(
+      syncStatesEqual(base, state({ account: account({ avatarUrl: 'https://img.example/other.png' }) })),
+    ).toBe(false);
+    expect(
+      syncStatesEqual(base, state({ account: account({ id: 42 }) })),
+    ).toBe(false);
+
+    const custom = {
+      id: 'custom-core01',
+      name: '核心训练',
+      icon: 'dumbbell' as const,
+      color: '#A78BFA',
+      metric: 'reps' as const,
+      createdAt: 500,
+    };
+    expect(
+      syncStatesEqual(
+        state({ profile: profile({ customSports: [custom] }) }),
+        state({ profile: profile({ customSports: [] }) }),
+      ),
+    ).toBe(false);
+    expect(
+      syncStatesEqual(
+        state({ profile: profile({ customSports: [custom] }) }),
+        state({ profile: profile({ customSports: [{ ...custom, name: '拉伸' }] }) }),
+      ),
+    ).toBe(false);
   });
 
   test('可选字段有无视为不同', () => {
@@ -197,5 +267,14 @@ describe('buildEnvelope', () => {
     expect(parsed.app).toBe('MileMark');
     expect(parsed.schema).toBe(1);
     expect(Array.isArray(parsed.workouts)).toBe(true);
+    expect(envelope.account).toBeNull();
+  });
+
+  test('账号信息随云文件一同保存', () => {
+    const src = state({ account: account({ updatedAt: 777 }) });
+    const envelope = buildEnvelope(src, 123456);
+    expect(envelope.account).toEqual(account({ updatedAt: 777 }));
+    const parsed = JSON.parse(envelopeToJson(envelope)) as { account?: { login?: string } };
+    expect(parsed.account?.login).toBe('octocat');
   });
 });

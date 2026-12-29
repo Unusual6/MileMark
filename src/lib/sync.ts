@@ -1,4 +1,4 @@
-import type { Profile, Workout } from '../types';
+import type { AccountInfo, Profile, Workout } from '../types';
 
 /** 参与云同步合并的完整数据快照 */
 export interface SyncState {
@@ -6,6 +6,8 @@ export interface SyncState {
   profileUpdatedAt: number;
   workouts: Workout[];
   deletions: Record<string, number>;
+  /** GitHub 账号信息（ID、头像等） */
+  account?: AccountInfo | null;
 }
 
 /** 云端文件（GitHub 私有仓库中的 JSON）结构 */
@@ -30,11 +32,23 @@ function validDeletions(raw: Record<string, number> | undefined): Record<string,
   return out;
 }
 
+function pickAccount(
+  local: AccountInfo | null | undefined,
+  remote: AccountInfo | null | undefined,
+): AccountInfo | null {
+  const a = local ?? null;
+  const b = remote ?? null;
+  if (!a) return b;
+  if (!b) return a;
+  return (b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a;
+}
+
 /**
  * 合并本机与云端数据：
  * - 记录按 id 取 updatedAt 更新的一方（相同时间保留本机）
  * - 删除墓碑取较晚时间，晚于记录最后修改时间时删除生效
  * - 资料按 profileUpdatedAt 取较新一方（相同时间保留本机）
+ * - 账号信息（ID/头像）取最近刷新的一方
  */
 export function mergeSyncStates(local: SyncState, remote: SyncState): SyncState {
   const localDeletions = validDeletions(local.deletions);
@@ -68,6 +82,7 @@ export function mergeSyncStates(local: SyncState, remote: SyncState): SyncState 
     profileUpdatedAt: localNewer ? local.profileUpdatedAt : remote.profileUpdatedAt,
     workouts,
     deletions,
+    account: pickAccount(local.account, remote.account),
   };
 }
 
@@ -93,12 +108,32 @@ function canonicalWorkout(workout: Workout): Record<string, unknown> {
   return out;
 }
 
+function canonicalAccount(account: AccountInfo | null | undefined): unknown {
+  if (!account) return null;
+  return {
+    provider: account.provider,
+    id: account.id ?? null,
+    login: account.login,
+    name: account.name ?? null,
+    avatarUrl: account.avatarUrl ?? null,
+    updatedAt: account.updatedAt ?? 0,
+  };
+}
+
 function canonicalState(state: SyncState): unknown {
   return {
     profile: {
       nickname: state.profile.nickname,
       weeklyGoal: state.profile.weeklyGoal,
       focusSports: [...state.profile.focusSports],
+      customSports: state.profile.customSports.map((c) => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon,
+        color: c.color,
+        metric: c.metric,
+        createdAt: c.createdAt,
+      })),
       joinedAt: state.profile.joinedAt,
       onboarded: state.profile.onboarded,
       isDemo: state.profile.isDemo,
@@ -108,6 +143,7 @@ function canonicalState(state: SyncState): unknown {
     deletions: Object.keys(state.deletions)
       .sort()
       .map((id) => [id, state.deletions[id]]),
+    account: canonicalAccount(state.account),
   };
 }
 
@@ -125,6 +161,7 @@ export function buildEnvelope(state: SyncState, savedAt = Date.now()): CloudEnve
     profileUpdatedAt: state.profileUpdatedAt,
     workouts: state.workouts,
     deletions: state.deletions,
+    account: state.account ?? null,
   };
 }
 

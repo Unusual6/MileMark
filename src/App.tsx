@@ -7,7 +7,7 @@ import { ConfirmDialog, Toast, type ConfirmOptions } from './components/Sheet';
 import { TabBar, type TabId } from './components/TabBar';
 import { WorkoutDetailSheet } from './components/WorkoutDetailSheet';
 import { computeUnlockDates, evaluateBadges, type BadgeStatus } from './data/badges';
-import { SPORTS } from './data/sports';
+import { isBuiltinSport, sportConfig } from './data/sports';
 import { computeStats } from './lib/stats';
 import { subscribeOAuthNotice } from './lib/oauth';
 import { HomePage } from './pages/HomePage';
@@ -32,9 +32,16 @@ interface SavedPayload {
 
 export default function App() {
   const state = useAppState();
-  const stats = useMemo(() => computeStats(state.workouts), [state.workouts]);
+  const customSports = state.profile.customSports;
+  const stats = useMemo(
+    () => computeStats(state.workouts, undefined, customSports),
+    [customSports, state.workouts],
+  );
   const badges = useMemo(() => evaluateBadges(stats), [stats]);
-  const unlockDates = useMemo(() => computeUnlockDates(state.workouts), [state.workouts]);
+  const unlockDates = useMemo(
+    () => computeUnlockDates(state.workouts, customSports),
+    [customSports, state.workouts],
+  );
 
   const [tab, setTab] = useState<TabId>('home');
   const [log, setLog] = useState<LogState>({ open: false, key: 0 });
@@ -83,7 +90,9 @@ export default function App() {
       return;
     }
     if (mode === 'add') {
-      showToast(`打卡成功，已记录${SPORTS[workout.sport].name}训练`);
+      const cfg = sportConfig(workout.sport, state.profile.customSports);
+      const label = isBuiltinSport(workout.sport) ? `${cfg.name}训练` : cfg.name;
+      showToast(`打卡成功，已记录${label}`);
     } else {
       showToast('修改已保存');
     }
@@ -137,12 +146,18 @@ export default function App() {
           <RecordsPage
             workouts={state.workouts}
             stats={stats}
+            customSports={customSports}
             onOpenLog={openLog}
             onOpenDetail={setDetailId}
           />
         ) : null}
         {tab === 'milestones' ? (
-          <MilestonesPage badges={badges} workouts={state.workouts} onOpenBadge={setBadgeId} />
+          <MilestonesPage
+            badges={badges}
+            workouts={state.workouts}
+            customSports={customSports}
+            onOpenBadge={setBadgeId}
+          />
         ) : null}
         {tab === 'profile' ? (
           <ProfilePage
@@ -162,6 +177,7 @@ export default function App() {
           key={log.key}
           initialSport={log.sport}
           editing={log.editing ?? null}
+          customSports={customSports}
           onClose={() => setLog((prev) => ({ ...prev, open: false }))}
           onSaved={handleLogSaved}
         />
@@ -170,6 +186,7 @@ export default function App() {
       {detailWorkout ? (
         <WorkoutDetailSheet
           workout={detailWorkout}
+          customSports={customSports}
           onClose={() => setDetailId(null)}
           onEdit={handleEdit}
           onDelete={handleDelete}

@@ -12,7 +12,9 @@ import {
   syncStatesEqual,
   type SyncState,
 } from '../lib/sync';
+import { accountFromGitHub, fetchGitHubAccount } from '../lib/oauth';
 import {
+  actions,
   applySyncedSnapshot,
   getAppState,
   normalizeSyncedSnapshot,
@@ -181,6 +183,7 @@ function currentLocalState(): SyncState {
     profileUpdatedAt: current.profileUpdatedAt || current.profile.joinedAt,
     workouts: current.workouts,
     deletions: current.deletions ?? {},
+    account: current.account,
   };
 }
 
@@ -378,6 +381,15 @@ async function connectWithAuth(
 ): Promise<SyncResult> {
   const normalized = normalizeInput(input);
   if (!normalized.ok) return { ok: false, error: normalized.error };
+
+  if (auth === 'token') {
+    try {
+      const account = await fetchGitHubAccount(normalized.value.token);
+      actions.setAccount(accountFromGitHub(account));
+    } catch {
+      // 账号信息仅用于展示用户 ID 与头像，读取失败不阻塞连接
+    }
+  }
 
   const previous = config;
   config = { version: CONFIG_VERSION, ...normalized.value, auth, lastSyncAt: null };

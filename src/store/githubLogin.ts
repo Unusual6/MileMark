@@ -2,6 +2,7 @@ import {
   DEFAULT_SYNC_PATH,
   DEFAULT_SYNC_REPO,
   OAUTH_STATE_KEY,
+  accountFromGitHub,
   emitOAuthNotice,
   ensureSyncRepo,
   exchangeOAuthCode,
@@ -9,6 +10,7 @@ import {
 } from '../lib/oauth';
 import { getOAuthConfig } from '../lib/oauthConfig';
 import { connectWithOAuth, setAuthenticating } from './cloudSync';
+import { actions } from './useAppState';
 
 function cleanCallbackUrl(): void {
   const url = new URL(window.location.href);
@@ -72,6 +74,8 @@ export async function completeGitHubLogin(): Promise<void> {
   try {
     const { accessToken } = await exchangeOAuthCode(config, code as string);
     const account = await fetchGitHubAccount(accessToken);
+    // 先写入账号信息（用户 ID 与头像），首次同步时会一并上传到云端
+    actions.setAccount(accountFromGitHub(account));
     const repo = await ensureSyncRepo(accessToken, account.login, DEFAULT_SYNC_REPO);
     const result = await connectWithOAuth({
       owner: account.login,

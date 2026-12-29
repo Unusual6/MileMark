@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   OAUTH_STATE_KEY,
   OAuthError,
+  accountFromGitHub,
   buildAuthorizeUrl,
   createOAuthState,
   ensureSyncRepo,
@@ -248,14 +249,20 @@ describe('exchangeOAuthCode', () => {
 });
 
 describe('fetchGitHubAccount', () => {
-  test('携带令牌读取当前账号', async () => {
+  test('携带令牌读取当前账号（含用户 ID 与头像）', async () => {
     const fetchMock = vi.fn(async () =>
-      jsonResponse({ login: 'octocat', name: 'The Octocat', avatar_url: 'https://img/a.png' }),
+      jsonResponse({
+        id: 583231,
+        login: 'octocat',
+        name: 'The Octocat',
+        avatar_url: 'https://img/a.png',
+      }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
     const account = await fetchGitHubAccount('gho_token');
     expect(account).toEqual({
+      id: 583231,
       login: 'octocat',
       name: 'The Octocat',
       avatarUrl: 'https://img/a.png',
@@ -268,10 +275,18 @@ describe('fetchGitHubAccount', () => {
   test('字段缺省时返回 null', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ login: 'octocat' })));
     await expect(fetchGitHubAccount('gho_token')).resolves.toEqual({
+      id: null,
       login: 'octocat',
       name: null,
       avatarUrl: null,
     });
+  });
+
+  test('非法用户 ID 归一为 null', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ id: 'abc', login: 'octocat' })));
+    await expect(fetchGitHubAccount('gho_token')).resolves.toMatchObject({ id: null });
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ id: 0, login: 'octocat' })));
+    await expect(fetchGitHubAccount('gho_token')).resolves.toMatchObject({ id: null });
   });
 
   test('401 提示凭证失效', async () => {
@@ -306,6 +321,44 @@ describe('fetchGitHubAccount', () => {
     await expect(fetchGitHubAccount('gho_token')).rejects.toMatchObject({
       code: 'bad_response',
     });
+  });
+});
+
+describe('accountFromGitHub', () => {
+  test('转换为随云端同步的账号档案', () => {
+    expect(
+      accountFromGitHub(
+        {
+          id: 583231,
+          login: 'octocat',
+          name: 'The Octocat',
+          avatarUrl: 'https://img/a.png',
+        },
+        1234,
+      ),
+    ).toEqual({
+      provider: 'github',
+      id: 583231,
+      login: 'octocat',
+      name: 'The Octocat',
+      avatarUrl: 'https://img/a.png',
+      updatedAt: 1234,
+    });
+  });
+
+  test('昵称与头像缺省时不写入对应字段', () => {
+    const profile = accountFromGitHub(
+      { id: null, login: 'octocat', name: null, avatarUrl: null },
+      99,
+    );
+    expect(profile).toEqual({
+      provider: 'github',
+      id: null,
+      login: 'octocat',
+      updatedAt: 99,
+    });
+    expect(profile).not.toHaveProperty('name');
+    expect(profile).not.toHaveProperty('avatarUrl');
   });
 });
 

@@ -1,19 +1,20 @@
 import type { CSSProperties } from 'react';
-import { SPORTS, primaryMetric, workoutCardMeta, workoutTitle } from '../data/sports';
-import type { Workout } from '../types';
+import { primaryMetric, sportConfig, workoutCardMeta, workoutTitle } from '../data/sports';
+import type { CustomSport, Workout } from '../types';
 import { SportGlyph } from './glyphs';
 
 interface Props {
   workout: Workout;
   onClick: () => void;
   showNote?: boolean;
+  customSports?: readonly CustomSport[];
 }
 
-export function WorkoutCard({ workout, onClick, showNote = true }: Props) {
-  const sport = SPORTS[workout.sport];
-  const primary = primaryMetric(workout);
-  const title = workoutTitle(workout);
-  const meta = workoutCardMeta(workout);
+export function WorkoutCard({ workout, onClick, showNote = true, customSports = [] }: Props) {
+  const sport = sportConfig(workout.sport, customSports);
+  const primary = primaryMetric(workout, customSports);
+  const title = workoutTitle(workout, customSports);
+  const meta = workoutCardMeta(workout, customSports);
   const style = {
     '--c': sport.color,
     '--c-soft': sport.soft,
@@ -23,7 +24,7 @@ export function WorkoutCard({ workout, onClick, showNote = true }: Props) {
   return (
     <button type="button" className="workout-card" style={style} onClick={onClick}>
       <span className="workout-icon">
-        <SportGlyph sport={workout.sport} size={22} />
+        <SportGlyph icon={sport.icon} size={22} />
       </span>
       <span className="workout-main">
         <span className="workout-title-row">

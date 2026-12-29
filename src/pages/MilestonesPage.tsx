@@ -16,22 +16,31 @@ import {
   type BadgeStatus,
 } from '../data/badges';
 import { formatMonthDay } from '../lib/date';
-import type { Workout } from '../types';
+import type { CustomSport, Workout } from '../types';
 
 interface Props {
   badges: BadgeStatus[];
   workouts: Workout[];
+  customSports?: readonly CustomSport[];
   onOpenBadge: (id: string) => void;
 }
 
 type Filter = 'all' | BadgeCategory;
 
-export function MilestonesPage({ badges, workouts, onOpenBadge }: Props) {
+export function MilestonesPage({
+  badges,
+  workouts,
+  customSports = [],
+  onOpenBadge,
+}: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const unlockedCount = countUnlocked(badges);
   const level = getLevelInfo(unlockedCount);
   const upcoming = useMemo(() => getUpcomingBadges(badges, 4), [badges]);
-  const unlockDates = useMemo(() => computeUnlockDates(workouts), [workouts]);
+  const unlockDates = useMemo(
+    () => computeUnlockDates(workouts, customSports),
+    [customSports, workouts],
+  );
 
   const ringSize = 98;
   const ringStroke = 7;
