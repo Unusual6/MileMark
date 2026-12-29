@@ -1,0 +1,268 @@
+import { useId, useMemo, useState, type CSSProperties } from 'react';
+import { SPORTS } from '../data/sports';
+import { formatDuration, formatMonthDay, todayKey, weekdayShort } from '../lib/date';
+import {
+  buildHeatmap,
+  type HeatLevel,
+  type MonthlyPoint,
+} from '../lib/stats';
+import type { Workout } from '../types';
+
+// ── 本周进度环 ────────────────────────────────────────────
+
+export function WeeklyRing({
+  count,
+  goal,
+  size = 96,
+  stroke = 8,
+}: {
+  count: number;
+  goal: number;
+  size?: number;
+  stroke?: number;
+}) {
+  const id = useId().replace(/:/g, '');
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const ratio = Math.min(1, Math.max(0, count / Math.max(1, goal)));
+
+  return (
+    <div className="weekly-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <defs>
+          <linearGradient id={`rg-${id}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#ECFF9C" />
+            <stop offset="1" stopColor="#B9F43C" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.09)"
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={`url(#rg-${id})`}
+          strokeWidth={stroke}
+          strokeLinecap={ratio > 0 ? 'round' : 'butt'}
+          strokeDasharray={`${c * ratio} ${c}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          className="ring-progress"
+        />
+      </svg>
+      <div className="weekly-ring-center">
+        <span className="weekly-ring-num">{count}</span>
+        <span className="weekly-ring-goal">/{goal}</span>
+      </div>
+    </div>
+  );
+}
+
+// ── 项目分布环图 ──────────────────────────────────────────
+
+export interface DonutDatum {
+  id: string;
+  name: string;
+  color: string;
+  sessions: number;
+}
+
+export function Donut({
+  data,
+  total,
+  size = 148,
+  stroke = 18,
+}: {
+  data: DonutDatum[];
+  total: number;
+  size?: number;
+  stroke?: number;
+}) {
+  const r = (size - stroke) / 2 - 2;
+  const c = 2 * Math.PI * r;
+  let acc = 0;
+  const segments = data.map((d) => {
+    const share = total > 0 ? d.sessions / total : 0;
+    const rawLen = share * c;
+    const gap = data.length > 1 ? Math.min(3.5, rawLen * 0.25) : 0;
+    const seg = {
+      ...d,
+      dash: Math.max(rawLen - gap, 0.8),
+      offset: -acc,
+    };
+    acc += rawLen;
+    return seg;
+  });
+
+  return (
+    <div className="donut" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.06)"
+          strokeWidth={stroke}
+        />
+        <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+          {segments.map((s) => (
+            <circle
+              key={s.id}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={stroke}
+              strokeDasharray={`${s.dash} ${c - s.dash}`}
+              strokeDashoffset={s.offset}
+              strokeLinecap="butt"
+            />
+          ))}
+        </g>
+      </svg>
+      <div className="donut-center">
+        <span className="donut-num">{total}</span>
+        <span className="donut-label">总打卡</span>
+      </div>
+    </div>
+  );
+}
+
+// ── 近 6 个月柱状图 ───────────────────────────────────────
+
+export function MonthlyBars({ points }: { points: MonthlyPoint[] }) {
+  const max = Math.max(1, ...points.map((p) => p.count));
+  return (
+    <div className="monthly-bars" role="img" aria-label="近 6 个月打卡次数">
+      {points.map((p, i) => {
+        const isCurrent = i === points.length - 1;
+        const heightPct = p.count > 0 ? Math.max(10, (p.count / max) * 100) : 0;
+        return (
+          <div className="bar-col" key={p.month}>
+            <span className={`bar-value ${isCurrent ? 'is-current' : ''}`}>{p.count}</span>
+            <div className="bar-track">
+              {p.count > 0 ? (
+                <span
+                  className={`bar-fill ${isCurrent ? 'is-current' : ''}`}
+                  style={{ height: `${heightPct}%` }}
+                />
+              ) : (
+                <span className="bar-zero" />
+              )}
+            </div>
+            <span className={`bar-label ${isCurrent ? 'is-current' : ''}`}>{p.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── 训练热力图 ────────────────────────────────────────────
+
+const MINI_WEEKDAYS = ['一', '', '三', '', '五', '', '日'];
+const LEVELS: HeatLevel[] = [0, 1, 2, 3, 4];
+
+export function Heatmap({ workouts, weeks = 18 }: { workouts: Workout[]; weeks?: number }) {
+  const today = todayKey();
+  const data = useMemo(() => buildHeatmap(workouts, weeks, today), [workouts, weeks, today]);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const caption = useMemo(() => {
+    if (!selected) return `过去 ${weeks} 周 · 活跃 ${data.activeDays} 天`;
+    const cell = data.columns.flatMap((col) => col.days).find((d) => d.date === selected);
+    if (!cell) return '';
+    const dayWorkouts = workouts.filter((w) => w.date === selected);
+    const dateText = `${formatMonthDay(selected)} ${weekdayShort(selected)}`;
+    if (dayWorkouts.length === 0) return `${dateText} · 休息日`;
+    const names = [...new Set(dayWorkouts.map((w) => SPORTS[w.sport].name))].join('、');
+    return `${dateText} · ${names} · ${cell.sessions} 次 / ${formatDuration(cell.minutes)}`;
+  }, [data, selected, weeks, workouts]);
+
+  const cells = data.columns.flatMap((col) => col.days);
+
+  return (
+    <div className="heatmap">
+      <div className="heatmap-body">
+        <div className="heatmap-weekdays" aria-hidden="true">
+          {MINI_WEEKDAYS.map((label, i) => (
+            <span key={i}>{label}</span>
+          ))}
+        </div>
+        <div className="heatmap-main">
+          <div
+            className="heatmap-months"
+            style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}
+            aria-hidden="true"
+          >
+            {data.labels.map((l) => (
+              <span
+                key={l.index}
+                style={{ gridColumn: `${l.index + 1} / span ${l.index >= weeks - 1 ? 1 : 2}` }}
+              >
+                {l.text}
+              </span>
+            ))}
+          </div>
+          <div
+            className="heatmap-grid"
+            style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}
+          >
+            {cells.map((cell) => (
+              <button
+                key={cell.date}
+                type="button"
+                disabled={cell.isFuture}
+                className={`heat-cell level-${cell.level} ${cell.isFuture ? 'is-future' : ''} ${
+                  selected === cell.date ? 'is-selected' : ''
+                }`}
+                aria-label={`${formatMonthDay(cell.date)}，${
+                  cell.sessions > 0 ? `${cell.sessions} 次训练` : '休息日'
+                }`}
+                onClick={() => setSelected((prev) => (prev === cell.date ? null : cell.date))}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="heatmap-foot">
+        <span className="heatmap-caption">{caption}</span>
+        <span className="heatmap-legend" aria-hidden="true">
+          少
+          {LEVELS.map((lv) => (
+            <i key={lv} className={`heat-swatch level-${lv}`} />
+          ))}
+          多
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ── 通用进度条 ────────────────────────────────────────────
+
+export function ProgressBar({
+  value,
+  color,
+  className = '',
+  style,
+}: {
+  value: number;
+  color?: string;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <div className={`bar ${className}`} style={style}>
+      <span style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%`, background: color }} />
+    </div>
+  );
+}
