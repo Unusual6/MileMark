@@ -197,5 +197,7 @@ export function createDemoState(today = todayKey()): AppState {
       isDemo: true,
     },
     workouts: buildDemoWorkouts(today),
+    profileUpdatedAt: Date.now(),
+    deletions: {},
   };
 }

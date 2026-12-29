@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { todayKey } from '../lib/date';
-import { actions } from './useAppState';
+import { actions, getAppState, normalizeSyncedSnapshot } from './useAppState';
 
 interface Snapshot {
   profile: { nickname: string; weeklyGoal: number; onboarded: boolean; isDemo: boolean };
@@ -133,5 +133,101 @@ describe('全局状态 actions', () => {
     s = snapshot();
     expect(s.profile.nickname).toBe('新名字');
     expect(s.profile.weeklyGoal).toBe(1);
+  });
+});
+
+describe('云同步元数据', () => {
+  test('新增与编辑记录写入 updatedAt，资料改动推进 profileUpdatedAt', () => {
+    const before = getAppState().profileUpdatedAt;
+    const { workout } = actions.addWorkout({
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 5,
+      durationMin: 30,
+      mood: 'good',
+    });
+    expect(workout.updatedAt).toBe(workout.createdAt);
+    expect(getAppState().workouts[0].updatedAt).toBe(workout.createdAt);
+
+    const edited = actions.updateWorkout(workout.id, {
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 8,
+      durationMin: 45,
+      mood: 'push',
+    });
+    expect(edited.workout?.updatedAt).toBeGreaterThanOrEqual(workout.createdAt as number);
+
+    actions.updateProfile({ nickname: '同步者' });
+    expect(getAppState().profileUpdatedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  test('删除记录写入墓碑并随导出保存', () => {
+    const { workout } = actions.addWorkout({
+      sport: 'pullup',
+      date: todayKey(),
+      reps: 10,
+      durationMin: 10,
+      mood: 'good',
+    });
+    actions.deleteWorkout(workout.id);
+    const exported = JSON.parse(actions.exportJSON()) as {
+      deletions: Record<string, number>;
+      profileUpdatedAt: number;
+    };
+    expect(exported.deletions[workout.id]).toBeGreaterThan(0);
+    expect(exported.profileUpdatedAt).toBeGreaterThan(0);
+  });
+
+  test('清空与载入示例会为被替换的记录写入墓碑', () => {
+    const first = actions.addWorkout({
+      sport: 'run',
+      date: todayKey(),
+      distanceKm: 3,
+      durationMin: 20,
+      mood: 'good',
+    });
+    actions.clearWorkouts();
+    expect(getAppState().deletions[first.workout.id]).toBeGreaterThan(0);
+
+    actions.loadDemo();
+    const demoIds = new Set(getAppState().workouts.map((w) => w.id));
+    expect(demoIds.size).toBeGreaterThan(0);
+  });
+});
+
+describe('normalizeSyncedSnapshot', () => {
+  test('规范化云端快照并保留未来日期记录', () => {
+    const snapshot = normalizeSyncedSnapshot({
+      profile: { nickname: '云端', weeklyGoal: 5, joinedAt: 1000 },
+      profileUpdatedAt: 2000,
+      workouts: [
+        {
+          id: 'future',
+          sport: 'run',
+          date: '2999-01-01',
+          distanceKm: 5,
+          durationMin: 30,
+          createdAt: 100,
+          updatedAt: 150,
+        },
+        { id: 'bad', sport: 'unknown', date: '2026-01-01' },
+      ],
+      deletions: { gone: 300, bad: -1 },
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.profile.nickname).toBe('云端');
+    expect(snapshot?.profileUpdatedAt).toBe(2000);
+    expect(snapshot?.workouts).toHaveLength(1);
+    expect(snapshot?.workouts[0].updatedAt).toBe(150);
+    expect(snapshot?.deletions).toEqual({ gone: 300 });
+  });
+
+  test('非法输入返回 null，缺失 profileUpdatedAt 回退 joinedAt', () => {
+    expect(normalizeSyncedSnapshot(null)).toBeNull();
+    expect(normalizeSyncedSnapshot({ profile: {} })).toBeNull();
+    const snapshot = normalizeSyncedSnapshot({ profile: { joinedAt: 500 }, workouts: [] });
+    expect(snapshot?.profileUpdatedAt).toBe(500);
+    expect(snapshot?.deletions).toEqual({});
   });
 });

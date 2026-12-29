@@ -4,6 +4,7 @@ import { createDemoState } from '../data/demo';
 import { CORE_SPORTS, MOODS, SPORT_IDS } from '../data/sports';
 import { isValidKey, todayKey } from '../lib/date';
 import { computeStats } from '../lib/stats';
+import type { SyncState } from '../lib/sync';
 import {
   SWIM_STROKES,
   type AppState,
@@ -32,6 +33,8 @@ function defaultState(): AppState {
       isDemo: false,
     },
     workouts: [],
+    profileUpdatedAt: 0,
+    deletions: {},
   };
 }
 
@@ -94,6 +97,8 @@ function sanitizeWorkout(raw: unknown): Workout | null {
   const elevation = finiteNonNeg(r.elevation);
   if (elevation && elevation > 0) w.elevation = Math.round(elevation);
   if (typeof r.note === 'string' && r.note.trim()) w.note = r.note.trim().slice(0, 140);
+  const updatedAt = finiteNonNeg(r.updatedAt);
+  if (updatedAt !== undefined && updatedAt > 0) w.updatedAt = updatedAt;
   return w;
 }
 
@@ -139,7 +144,54 @@ function normalizeState(raw: unknown): AppState | null {
     if (w.date > todayKey()) continue;
     workouts.push(w);
   }
-  return { version: STATE_VERSION, profile, workouts };
+  const profileUpdatedAt =
+    typeof r.profileUpdatedAt === 'number' &&
+    Number.isFinite(r.profileUpdatedAt) &&
+    r.profileUpdatedAt > 0
+      ? r.profileUpdatedAt
+      : profile.joinedAt;
+  return {
+    version: STATE_VERSION,
+    profile,
+    workouts,
+    profileUpdatedAt,
+    deletions: sanitizeDeletions(r.deletions),
+  };
+}
+
+function sanitizeDeletions(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!id || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) continue;
+    out[id] = value;
+  }
+  return out;
+}
+
+/** 校验并规范化云端同步文件内容（保留未来日期记录，避免跨时区设备同步时丢失） */
+export function normalizeSyncedSnapshot(raw: unknown): SyncState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (!Array.isArray(r.workouts)) return null;
+  const base = defaultState();
+  const profile = sanitizeProfile(r.profile, base.profile);
+  const seen = new Set<string>();
+  const workouts: Workout[] = [];
+  for (const item of r.workouts) {
+    const w = sanitizeWorkout(item);
+    if (!w) continue;
+    if (seen.has(w.id)) w.id = newId();
+    seen.add(w.id);
+    workouts.push(w);
+  }
+  const profileUpdatedAt =
+    typeof r.profileUpdatedAt === 'number' &&
+    Number.isFinite(r.profileUpdatedAt) &&
+    r.profileUpdatedAt > 0
+      ? r.profileUpdatedAt
+      : profile.joinedAt;
+  return { profile, profileUpdatedAt, workouts, deletions: sanitizeDeletions(r.deletions) };
 }
 
 function loadFromStorage(): AppState {
@@ -170,17 +222,28 @@ function setState(next: AppState) {
   listeners.forEach((l) => l());
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeAppState(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function getSnapshot(): AppState {
+export function getAppState(): AppState {
   return state;
 }
 
+/** 应用云端合并结果（由云同步引擎调用） */
+export function applySyncedSnapshot(snapshot: SyncState) {
+  setState({
+    version: STATE_VERSION,
+    profile: snapshot.profile,
+    profileUpdatedAt: snapshot.profileUpdatedAt,
+    workouts: snapshot.workouts,
+    deletions: snapshot.deletions,
+  });
+}
+
 export function useAppState(): AppState {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribeAppState, getAppState, getAppState);
 }
 
 function unlockedIds(workouts: Workout[]): Set<string> {
@@ -216,6 +279,8 @@ export const actions = {
         isDemo: false,
       },
       workouts: [],
+      profileUpdatedAt: Date.now(),
+      deletions: {},
     });
   },
 
@@ -227,15 +292,17 @@ export const actions = {
     if (patch.weeklyGoal !== undefined) {
       nextProfile.weeklyGoal = Math.min(7, Math.max(1, Math.round(patch.weeklyGoal)));
     }
-    setState({ ...state, profile: nextProfile });
+    setState({ ...state, profile: nextProfile, profileUpdatedAt: Date.now() });
   },
 
   addWorkout(input: WorkoutInput): { workout: Workout; newBadges: BadgeStatus[] } {
     const before = unlockedIds(state.workouts);
+    const now = Date.now();
     const workout: Workout = {
       ...input,
       id: newId(),
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
     };
     const workouts = [...state.workouts, workout];
     setState({ ...state, workouts });
@@ -253,6 +320,7 @@ export const actions = {
       ...input,
       id,
       createdAt: existing.createdAt,
+      updatedAt: Date.now(),
     };
     const workouts = state.workouts.map((w) => (w.id === id ? updated : w));
     setState({ ...state, workouts });
@@ -262,19 +330,35 @@ export const actions = {
   deleteWorkout(id: string): Workout | null {
     const removed = state.workouts.find((w) => w.id === id) ?? null;
     if (!removed) return null;
-    setState({ ...state, workouts: state.workouts.filter((w) => w.id !== id) });
+    setState({
+      ...state,
+      workouts: state.workouts.filter((w) => w.id !== id),
+      deletions: { ...state.deletions, [id]: Date.now() },
+    });
     return removed;
   },
 
   loadDemo() {
-    setState(createDemoState());
+    const now = Date.now();
+    const demo = createDemoState();
+    const demoIds = new Set(demo.workouts.map((w) => w.id));
+    const deletions = { ...state.deletions };
+    for (const w of state.workouts) {
+      if (!demoIds.has(w.id)) deletions[w.id] = now;
+    }
+    setState({ ...demo, profileUpdatedAt: now, deletions });
   },
 
   clearWorkouts() {
+    const now = Date.now();
+    const deletions = { ...state.deletions };
+    for (const w of state.workouts) deletions[w.id] = now;
     setState({
       ...state,
       profile: { ...state.profile, isDemo: false, onboarded: true },
+      profileUpdatedAt: now,
       workouts: [],
+      deletions,
     });
   },
 
@@ -285,7 +369,9 @@ export const actions = {
         version: STATE_VERSION,
         exportedAt: new Date().toISOString(),
         profile: state.profile,
+        profileUpdatedAt: state.profileUpdatedAt,
         workouts: state.workouts,
+        deletions: state.deletions,
       },
       null,
       2,
@@ -319,6 +405,12 @@ export const actions = {
     if (r.workouts.length > 0 && workouts.length === 0) {
       return { ok: false, error: '没有可导入的有效训练记录' };
     }
+    const now = Date.now();
+    const importedIds = new Set(workouts.map((w) => w.id));
+    const deletions = { ...state.deletions };
+    for (const w of state.workouts) {
+      if (!importedIds.has(w.id)) deletions[w.id] = now;
+    }
     setState({
       version: STATE_VERSION,
       profile: {
@@ -327,7 +419,9 @@ export const actions = {
         onboarded: true,
         isDemo: false,
       },
+      profileUpdatedAt: now,
       workouts,
+      deletions,
     });
     return { ok: true, imported: workouts.length, skipped };
   },

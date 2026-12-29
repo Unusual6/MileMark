@@ -32,6 +32,8 @@ export interface Workout {
   mood: MoodId;
   note?: string;
   createdAt: number;
+  /** 最近修改时间（云同步合并用，旧数据缺省时回退 createdAt） */
+  updatedAt?: number;
 }
 
 export interface Profile {
@@ -50,4 +52,8 @@ export interface AppState {
   version: number;
   profile: Profile;
   workouts: Workout[];
+  /** 资料最近修改时间（云同步合并用） */
+  profileUpdatedAt: number;
+  /** 已删除记录的墓碑（id -> 删除时间），用于云同步避免已删记录复活 */
+  deletions: Record<string, number>;
 }

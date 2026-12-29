@@ -9,6 +9,7 @@ import { WorkoutDetailSheet } from './components/WorkoutDetailSheet';
 import { computeUnlockDates, evaluateBadges, type BadgeStatus } from './data/badges';
 import { SPORTS } from './data/sports';
 import { computeStats } from './lib/stats';
+import { subscribeOAuthNotice } from './lib/oauth';
 import { HomePage } from './pages/HomePage';
 import { MilestonesPage } from './pages/MilestonesPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -60,6 +61,14 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2300);
   }, []);
+
+  useEffect(
+    () =>
+      subscribeOAuthNotice((notice) => {
+        showToast(notice.text);
+      }),
+    [showToast],
+  );
 
   const openLog = useCallback((sport?: SportId) => {
     setDetailId(null);

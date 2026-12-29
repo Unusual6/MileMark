@@ -9,6 +9,8 @@ import {
 import {
   Check,
   ChevronRight,
+  Cloud,
+  CloudCheck,
   Database,
   Download,
   Minus,
@@ -22,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { Donut, Heatmap, MonthlyBars } from '../components/charts';
+import { CloudSyncSheet } from '../components/CloudSyncSheet';
 import { LogoMark, SportGlyph } from '../components/glyphs';
 import type { ConfirmOptions } from '../components/Sheet';
 import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
@@ -29,6 +32,7 @@ import { CORE_SPORTS, SPORTS, SPORT_IDS, formatSportTotal } from '../data/sports
 import { diffDays, formatDuration, formatHours, toKey, todayKey } from '../lib/date';
 import { formatInt } from '../lib/format';
 import { buildMonthlySeries, type OverallStats } from '../lib/stats';
+import { formatSyncTime, useCloudSync, type CloudStatus } from '../store/cloudSync';
 import { actions } from '../store/useAppState';
 import type { AppState } from '../types';
 
@@ -45,12 +49,25 @@ interface Props {
   showToast: (text: string) => void;
 }
 
+function cloudSummary(cloud: CloudStatus): string {
+  if (!cloud.configured) {
+    return cloud.authenticating ? '正在完成 GitHub 登录…' : '备份到 GitHub 私有仓库，换机不丢失';
+  }
+  if (cloud.authenticating) return '正在完成 GitHub 登录…';
+  if (cloud.syncing) return '正在同步…';
+  if (cloud.error) return '同步失败，点击查看';
+  if (cloud.pending) return '有本地改动，稍后自动同步';
+  return cloud.lastSyncAt ? `已同步 · ${formatSyncTime(cloud.lastSyncAt)}` : '已开启，等待首次同步';
+}
+
 export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Props) {
   const { profile, workouts } = state;
   const today = todayKey();
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile.nickname);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const cloud = useCloudSync();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -457,6 +474,16 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
         </div>
 
         <div className="setting-list">
+          <button type="button" className="setting-row is-button" onClick={() => setCloudOpen(true)}>
+            <span className="setting-icon">
+              {cloud.configured ? <CloudCheck size={18} /> : <Cloud size={18} />}
+            </span>
+            <div className="setting-text">
+              <strong>云端同步</strong>
+              <small>{cloudSummary(cloud)}</small>
+            </div>
+            <ChevronRight size={17} className="setting-chevron" />
+          </button>
           <button type="button" className="setting-row is-button" onClick={handleExport}>
             <span className="setting-icon">
               <Download size={18} />
@@ -536,8 +563,20 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
           <span className="brand-word">MILEMARK</span>
         </div>
         <p>v1.0.0 · 每一步，都算数</p>
-        <p className="profile-foot-note">所有数据仅保存在本机浏览器，不会上传到任何服务器。</p>
+        <p className="profile-foot-note">
+          {cloud.configured
+            ? '训练数据已开启云同步，仅保存在本机与你自己的 GitHub 私有仓库。'
+            : '数据仅保存在本机浏览器，可在设置中开启 GitHub 云端同步。'}
+        </p>
       </footer>
+
+      {cloudOpen ? (
+        <CloudSyncSheet
+          onClose={() => setCloudOpen(false)}
+          askConfirm={askConfirm}
+          showToast={showToast}
+        />
+      ) : null}
     </div>
   );
 }

@@ -9,6 +9,11 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/pages.css';
 import App from './App';
+import { startCloudSync } from './store/cloudSync';
+import { completeGitHubLogin } from './store/githubLogin';
+
+startCloudSync();
+void completeGitHubLogin();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
