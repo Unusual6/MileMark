@@ -12,7 +12,7 @@ import {
   Cloud,
   CloudCheck,
   Database,
-  Download,
+  ImageDown,
   Minus,
   Pencil,
   Plus,
@@ -26,6 +26,7 @@ import {
 import { Donut, Heatmap, MonthlyBars } from '../components/charts';
 import { CloudSyncSheet } from '../components/CloudSyncSheet';
 import { LogoMark, SportGlyph } from '../components/glyphs';
+import { PosterSheet } from '../components/PosterSheet';
 import type { ConfirmOptions } from '../components/Sheet';
 import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
 import { CORE_SPORTS, SPORTS, SPORT_IDS, formatSportTotal } from '../data/sports';
@@ -67,6 +68,7 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
   const [nameDraft, setNameDraft] = useState(profile.nickname);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const cloud = useCloudSync();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -484,13 +486,17 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             </div>
             <ChevronRight size={17} className="setting-chevron" />
           </button>
-          <button type="button" className="setting-row is-button" onClick={handleExport}>
+          <button
+            type="button"
+            className="setting-row is-button"
+            onClick={() => setPosterOpen(true)}
+          >
             <span className="setting-icon">
-              <Download size={18} />
+              <ImageDown size={18} />
             </span>
             <div className="setting-text">
-              <strong>导出数据</strong>
-              <small>下载 JSON 备份文件</small>
+              <strong>导出运动海报</strong>
+              <small>生成可保存、分享的成绩海报</small>
             </div>
             <ChevronRight size={17} className="setting-chevron" />
           </button>
@@ -574,6 +580,17 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
         <CloudSyncSheet
           onClose={() => setCloudOpen(false)}
           askConfirm={askConfirm}
+          showToast={showToast}
+        />
+      ) : null}
+
+      {posterOpen ? (
+        <PosterSheet
+          state={state}
+          stats={stats}
+          badges={badges}
+          onClose={() => setPosterOpen(false)}
+          onExportJSON={handleExport}
           showToast={showToast}
         />
       ) : null}
