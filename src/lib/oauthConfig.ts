@@ -11,7 +11,7 @@ export interface OAuthConfig {
  * 也可通过构建环境变量 VITE_GITHUB_CLIENT_ID / VITE_OAUTH_PROXY_URL 覆盖。
  * 部署步骤见 worker/README.md。
  */
-const DEFAULT_CLIENT_ID = '';
+const DEFAULT_CLIENT_ID = 'Ov23liHtEMKmMj6F3Snl';
 const DEFAULT_PROXY_URL = '';
 
 function envValue(key: string): string {
