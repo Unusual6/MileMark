@@ -36,8 +36,9 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
-          VITE_OAUTH_PROXY_URL: ${{ vars.VITE_OAUTH_PROXY_URL }}
+          # 未设置 Actions Variables 时回退到源码内置默认值，避免空字符串被当成显式禁用
+          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID || 'Ov23liHtEMKmMj6F3Snl' }}
+          VITE_OAUTH_PROXY_URL: ${{ vars.VITE_OAUTH_PROXY_URL || 'https://milemark-oauth.pingfan-eb0.workers.dev' }}
 
       - name: Configure Pages
         uses: actions/configure-pages@v6

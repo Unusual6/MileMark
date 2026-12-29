@@ -56,12 +56,24 @@ afterEach(() => {
 });
 
 describe('OAuth 配置', () => {
-  test('缺少环境变量时不可用', () => {
+  test('环境变量显式置空时不可用', () => {
     stubWindow();
     vi.stubEnv('VITE_GITHUB_CLIENT_ID', '');
     vi.stubEnv('VITE_OAUTH_PROXY_URL', '');
     expect(getOAuthConfig()).toBeNull();
     expect(isGitHubLoginAvailable()).toBe(false);
+  });
+
+  test('未设置环境变量时使用内置默认配置', () => {
+    stubWindow();
+    vi.stubEnv('VITE_GITHUB_CLIENT_ID', undefined);
+    vi.stubEnv('VITE_OAUTH_PROXY_URL', undefined);
+    expect(getOAuthConfig()).toEqual({
+      clientId: 'Ov23liHtEMKmMj6F3Snl',
+      proxyUrl: 'https://milemark-oauth.pingfan-eb0.workers.dev',
+      redirectUri: 'https://unusual6.github.io/MileMark/',
+    });
+    expect(isGitHubLoginAvailable()).toBe(true);
   });
 
   test('读取环境变量并生成当前页面回调地址', () => {

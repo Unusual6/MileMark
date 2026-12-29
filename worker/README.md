@@ -83,7 +83,7 @@ ALLOWED_ORIGINS = "https://unusual6.github.io,http://localhost:5173,http://local
   - `VITE_GITHUB_CLIENT_ID`：OAuth App 的 Client ID
   - `VITE_OAUTH_PROXY_URL`：Worker 地址（不要以 `/` 结尾）
 
-  部署工作流 `.github/workflows/deploy.yml` 会在构建时注入这两个变量；若两处都留空，应用会自动隐藏一键登录卡片、只显示 Fine-grained Token 方式。
+  部署工作流 `.github/workflows/deploy.yml` 会在构建时注入这两个变量（未设置时回退到源码内置默认值）。仓库当前已内置线上配置，通常无需额外设置；只有显式把变量置空，才会隐藏一键登录卡片、回退到 Fine-grained Token 方式。
 
 本地开发时，可在项目根目录创建 `.env.local`（已被 `.gitignore` 忽略）：
 

@@ -7,22 +7,26 @@ export interface OAuthConfig {
 }
 
 /**
- * 部署后在此填入 GitHub OAuth App 的 Client ID 与 Cloudflare Worker 代理地址；
+ * 默认配置对应线上 OAuth App 与 Cloudflare Worker 代理，开箱即用；
  * 也可通过构建环境变量 VITE_GITHUB_CLIENT_ID / VITE_OAUTH_PROXY_URL 覆盖。
+ * 将环境变量显式设为空字符串可关闭一键登录（回退到 Token 方式）。
  * 部署步骤见 worker/README.md。
  */
 const DEFAULT_CLIENT_ID = 'Ov23liHtEMKmMj6F3Snl';
-const DEFAULT_PROXY_URL = '';
+const DEFAULT_PROXY_URL = 'https://milemark-oauth.pingfan-eb0.workers.dev';
 
-function envValue(key: string): string {
+/** 读取环境变量：未设置返回 undefined，显式置空返回空字符串 */
+function envValue(key: string): string | undefined {
   const value: unknown = import.meta.env[key];
-  return typeof value === 'string' ? value.trim() : '';
+  return typeof value === 'string' ? value.trim() : undefined;
 }
 
 export function getOAuthConfig(): OAuthConfig | null {
   if (typeof window === 'undefined') return null;
-  const clientId = envValue('VITE_GITHUB_CLIENT_ID') || DEFAULT_CLIENT_ID;
-  const proxyUrl = (envValue('VITE_OAUTH_PROXY_URL') || DEFAULT_PROXY_URL).replace(/\/+$/, '');
+  const envClientId = envValue('VITE_GITHUB_CLIENT_ID');
+  const envProxyUrl = envValue('VITE_OAUTH_PROXY_URL');
+  const clientId = envClientId === undefined ? DEFAULT_CLIENT_ID : envClientId;
+  const proxyUrl = (envProxyUrl === undefined ? DEFAULT_PROXY_URL : envProxyUrl).replace(/\/+$/, '');
   if (!clientId || !proxyUrl) return null;
   return {
     clientId,
