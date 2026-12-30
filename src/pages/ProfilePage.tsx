@@ -326,26 +326,28 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
               </button>
             </div>
           )}
-          <div className="profile-tags">
+          <div className="profile-stats">
             <span className="soft-pill stat-pill">
-              累计打卡 <b>{stats.totalSessions}</b> 次
+              打卡 <b>{stats.totalSessions}</b> 次
             </span>
             <span className="soft-pill stat-pill">
-              活跃天数 <b>{stats.activeDays}</b> 天
+              活跃 <b>{stats.activeDays}</b> 天
             </span>
             <span className="soft-pill stat-pill">
-              累计时长 <b>{formatHours(stats.totalDurationMin)}</b> 小时
+              累计 <b>{formatHours(stats.totalDurationMin).replace(/\.0$/, '')}</b> 小时
             </span>
-            {account ? (
+          </div>
+          {account ? (
+            <div className="profile-tags">
               <span
                 className="soft-pill profile-handle"
                 title={account.id ? `GitHub ID ${account.id}` : 'GitHub 账号'}
               >
                 @{account.login}
               </span>
-            ) : null}
-            {account?.id ? <span className="soft-pill">ID {account.id}</span> : null}
-          </div>
+              {account.id ? <span className="soft-pill">ID {account.id}</span> : null}
+            </div>
+          ) : null}
         </div>
       </section>
 
