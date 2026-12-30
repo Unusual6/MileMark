@@ -1305,6 +1305,151 @@
   color: var(--muted);
 }
 
+/* 热力图：点击单日后的当日汇总 */
+.heat-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: linear-gradient(150deg, rgba(212, 255, 79, 0.06) 0%, rgba(255, 255, 255, 0.02) 55%),
+    var(--surface);
+  border: 1px solid var(--line);
+  animation: fadeIn 0.22s ease both;
+}
+
+.heat-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heat-day-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.heat-day-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(212, 255, 79, 0.14);
+  border: 1px solid rgba(212, 255, 79, 0.3);
+  color: var(--brand);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.heat-day-badge.is-yesterday {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--line);
+  color: var(--text-2);
+}
+
+.heat-day-count {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.heat-day-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heat-day-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.heat-day-line svg {
+  flex-shrink: 0;
+  color: var(--sc);
+}
+
+.heat-day-line strong {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.heat-day-line span {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.heat-day-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 7px;
+}
+
+.heat-day-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+
+.heat-day-metric small {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.heat-day-metric strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-family: var(--font-num);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-day-metric strong i {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.heat-day-metric.is-text strong {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.heat-day-rest {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .heat-swatch {
   width: 10px;
   height: 10px;

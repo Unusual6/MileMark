@@ -1,9 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { sportConfig } from '../data/sports';
-import { formatDuration, formatMonthDay, todayKey, weekdayShort } from '../lib/date';
+import { formatSportTotal, repsUnit, sportConfig } from '../data/sports';
+import { addDays, formatDuration, formatMonthDay, todayKey, weekdayShort } from '../lib/date';
+import { formatInt, trimNum } from '../lib/format';
 import {
   buildHeatmap,
   heatmapWeeksFor,
+  summarizeDay,
+  type DaySportSummary,
   type HeatLevel,
   type MonthlyPoint,
 } from '../lib/stats';
@@ -173,6 +176,18 @@ export function MonthlyBars({ points }: { points: MonthlyPoint[] }) {
 const MINI_WEEKDAYS = ['一', '', '三', '', '五', '', '日'];
 const LEVELS: HeatLevel[] = [0, 1, 2, 3, 4];
 
+/** 单日分项目摘要：保留原单位，并追加时长（时长项目不重复展示） */
+function sportDayText(s: DaySportSummary, customSports: readonly CustomSport[]): string {
+  const cfg = sportConfig(s.sport, customSports);
+  const text = formatSportTotal(
+    s.sport,
+    { distanceKm: s.distanceKm, totalReps: s.reps, durationMin: s.durationMin },
+    customSports,
+  );
+  if (cfg.metric === 'duration' || s.durationMin <= 0) return text;
+  return `${text} · ${formatDuration(s.durationMin)}`;
+}
+
 export function Heatmap({
   workouts,
   weeks = 18,
@@ -210,18 +225,21 @@ export function Heatmap({
     return a === b ? a : `${a} – ${b}`;
   }, [data.columns, today]);
 
-  const caption = useMemo(() => {
-    if (!selected) return `${range} · 活跃 ${data.activeDays} 天`;
-    const cell = data.columns.flatMap((col) => col.days).find((d) => d.date === selected);
-    if (!cell) return '';
-    const dayWorkouts = workouts.filter((w) => w.date === selected);
-    const dateText = `${formatMonthDay(selected)} ${weekdayShort(selected)}`;
-    if (dayWorkouts.length === 0) return `${dateText} · 休息日`;
-    const names = [
-      ...new Set(dayWorkouts.map((w) => sportConfig(w.sport, customSports).name)),
-    ].join('、');
-    return `${dateText} · ${names} · ${cell.sessions} 次 / ${formatDuration(cell.minutes)}`;
-  }, [customSports, data, range, selected, workouts]);
+  const caption = useMemo(
+    () => `${range} · 活跃 ${data.activeDays} 天`,
+    [range, data.activeDays],
+  );
+
+  const dayDetail = useMemo(() => {
+    if (!selected) return null;
+    const summary = summarizeDay(workouts, selected, customSports);
+    const repSports = summary.sports.filter(
+      (s) => sportConfig(s.sport, customSports).metric === 'reps',
+    );
+    // 仅引体向上时用「个」，其余次数项目用「次」
+    const repUnit = repSports.length === 1 ? repsUnit(repSports[0].sport) : '次';
+    return { date: selected, summary, repUnit };
+  }, [customSports, selected, workouts]);
 
   const cells = data.columns.flatMap((col) => col.days);
 
@@ -297,6 +315,80 @@ export function Heatmap({
           </div>
         </div>
       </div>
+      {dayDetail ? (
+        <div className="heat-day" aria-live="polite">
+          <div className="heat-day-head">
+            <span className="heat-day-title">
+              {formatMonthDay(dayDetail.date)} {weekdayShort(dayDetail.date)}
+              {dayDetail.date === today ? (
+                <span className="heat-day-badge">今天</span>
+              ) : dayDetail.date === addDays(today, -1) ? (
+                <span className="heat-day-badge is-yesterday">昨天</span>
+              ) : null}
+            </span>
+            <span className="heat-day-count">
+              {dayDetail.summary.sessions > 0
+                ? `${dayDetail.summary.sessions} 次打卡`
+                : '休息日'}
+            </span>
+          </div>
+          {dayDetail.summary.sessions > 0 ? (
+            <>
+              <div className="heat-day-lines">
+                {dayDetail.summary.sports.map((s) => {
+                  const cfg = sportConfig(s.sport, customSports);
+                  return (
+                    <div
+                      className="heat-day-line"
+                      key={s.sport}
+                      style={{ '--sc': cfg.color } as CSSProperties}
+                    >
+                      <SportGlyph icon={cfg.icon} size={14} />
+                      <strong>{cfg.name}</strong>
+                      <span>{sportDayText(s, customSports)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="heat-day-metrics">
+                {dayDetail.summary.reps > 0 ? (
+                  <div className="heat-day-metric">
+                    <small>总次数</small>
+                    <strong>
+                      {formatInt(dayDetail.summary.reps)}
+                      <i>{dayDetail.repUnit}</i>
+                    </strong>
+                  </div>
+                ) : null}
+                {dayDetail.summary.distanceKm > 0 ? (
+                  <div className="heat-day-metric">
+                    <small>总距离</small>
+                    <strong>
+                      {trimNum(dayDetail.summary.distanceKm, 2)}
+                      <i>km</i>
+                    </strong>
+                  </div>
+                ) : null}
+                <div className="heat-day-metric is-text">
+                  <small>总时长</small>
+                  <strong>{formatDuration(dayDetail.summary.durationMin)}</strong>
+                </div>
+                {dayDetail.summary.calories > 0 ? (
+                  <div className="heat-day-metric">
+                    <small>消耗</small>
+                    <strong>
+                      {formatInt(dayDetail.summary.calories)}
+                      <i>千卡</i>
+                    </strong>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <p className="heat-day-rest">这一天没有训练记录，好好休息。</p>
+          )}
+        </div>
+      ) : null}
       <div className="heatmap-foot">
         <span className="heatmap-caption">{caption}</span>
         <span className="heatmap-legend" aria-hidden="true">

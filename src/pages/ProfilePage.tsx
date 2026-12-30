@@ -431,7 +431,7 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
         <div className="panel-head">
           <div>
             <h2>训练热力图</h2>
-            <p>从第一次打卡到今天的每一次出发，点击格子查看当天详情</p>
+            <p>从第一次打卡到今天的每一次出发，点击格子查看当日总次数、距离与时长</p>
           </div>
         </div>
         <Heatmap workouts={workouts} weeks={18} customSports={customSports} />

@@ -9,8 +9,8 @@ import {
   weekdayMon0,
   weekdayShort,
 } from './date';
-import { buildHeatmap, buildMonthlySeries, computeStats, heatmapWeeksFor } from './stats';
-import type { Workout } from '../types';
+import { buildHeatmap, buildMonthlySeries, computeStats, heatmapWeeksFor, summarizeDay } from './stats';
+import type { CustomSport, Workout } from '../types';
 
 const TODAY = '2026-12-29';
 
@@ -209,5 +209,59 @@ describe('computeStats', () => {
       { index: 0, text: '10月' },
       { index: 2, text: '11月' },
     ]);
+  });
+});
+
+describe('summarizeDay 单日汇总', () => {
+  test('汇总当日总次数、总距离、总时长、消耗与分项目明细', () => {
+    const custom: CustomSport = {
+      id: 'custom-core01',
+      name: '核心训练',
+      icon: 'dumbbell',
+      color: '#A78BFA',
+      metric: 'reps',
+      createdAt: 1,
+    };
+    const workouts = [
+      workout({ sport: 'pullup', date: TODAY, reps: 30, sets: 2, repSets: [18, 12], durationMin: 18 }),
+      workout({
+        sport: 'pullup',
+        date: TODAY,
+        reps: 20,
+        sets: 2,
+        repSets: [10, 10],
+        durationMin: 12,
+        pullupType: 'muscleup',
+      }),
+      workout({ sport: 'swim', date: TODAY, distanceKm: 1.5, durationMin: 30, stroke: '自由泳' }),
+      workout({ sport: 'custom-core01', date: TODAY, reps: 40, sets: 4, durationMin: 10 }),
+      workout({ sport: 'pullup', date: '2026-12-25', reps: 99, durationMin: 99 }),
+    ];
+    const summary = summarizeDay(workouts, TODAY, [custom]);
+    expect(summary.sessions).toBe(4);
+    expect(summary.reps).toBe(90);
+    expect(summary.distanceKm).toBeCloseTo(1.5);
+    expect(summary.durationMin).toBe(70);
+    expect(summary.calories).toBeGreaterThan(0);
+    // 按次数降序，次数相同时按时长降序
+    expect(summary.sports.map((s) => s.sport)).toEqual(['pullup', 'swim', 'custom-core01']);
+    expect(summary.sports[0]).toMatchObject({ sessions: 2, reps: 50, durationMin: 30 });
+    expect(summary.sports[1]).toMatchObject({ sessions: 1, distanceKm: 1.5, durationMin: 30 });
+    expect(summary.sports[2]).toMatchObject({ sessions: 1, reps: 40, durationMin: 10 });
+
+    const single = summarizeDay(workouts, '2026-12-25');
+    expect(single.sessions).toBe(1);
+    expect(single.sports.map((s) => s.sport)).toEqual(['pullup']);
+  });
+
+  test('休息日返回全 0 汇总', () => {
+    expect(summarizeDay([workout({ sport: 'swim', date: TODAY, distanceKm: 1 })], '2026-12-01')).toEqual({
+      sessions: 0,
+      reps: 0,
+      distanceKm: 0,
+      durationMin: 0,
+      calories: 0,
+      sports: [],
+    });
   });
 });

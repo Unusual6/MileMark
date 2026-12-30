@@ -369,6 +369,68 @@ export interface DayBucket {
   workouts: Workout[];
 }
 
+export interface DaySportSummary {
+  sport: SportId;
+  sessions: number;
+  reps: number;
+  distanceKm: number;
+  durationMin: number;
+}
+
+export interface DaySummary {
+  sessions: number;
+  reps: number;
+  distanceKm: number;
+  durationMin: number;
+  calories: number;
+  /** 分项目汇总（按打卡次数与时长降序） */
+  sports: DaySportSummary[];
+}
+
+/** 汇总某一天的关键训练数据：总次数、总距离、总时长、消耗与分项目明细 */
+export function summarizeDay(
+  workouts: readonly Workout[],
+  date: string,
+  customSports: readonly CustomSport[] = [],
+): DaySummary {
+  const summary: DaySummary = {
+    sessions: 0,
+    reps: 0,
+    distanceKm: 0,
+    durationMin: 0,
+    calories: 0,
+    sports: [],
+  };
+  const bySport = new Map<SportId, DaySportSummary>();
+  for (const w of workouts) {
+    if (w.date !== date) continue;
+    summary.sessions += 1;
+    summary.reps += w.reps ?? 0;
+    summary.distanceKm += w.distanceKm ?? 0;
+    summary.durationMin += w.durationMin;
+    summary.calories += estimateCalories(w, customSports);
+    const item = bySport.get(w.sport) ?? {
+      sport: w.sport,
+      sessions: 0,
+      reps: 0,
+      distanceKm: 0,
+      durationMin: 0,
+    };
+    item.sessions += 1;
+    item.reps += w.reps ?? 0;
+    item.distanceKm += w.distanceKm ?? 0;
+    item.durationMin += w.durationMin;
+    bySport.set(w.sport, item);
+  }
+  summary.sports = [...bySport.values()].sort(
+    (a, b) =>
+      b.sessions - a.sessions ||
+      b.durationMin - a.durationMin ||
+      a.sport.localeCompare(b.sport),
+  );
+  return summary;
+}
+
 export function groupByDate(workouts: Workout[]): DayBucket[] {
   const sorted = sortWorkoutsDesc(workouts);
   const buckets: DayBucket[] = [];
