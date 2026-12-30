@@ -30,7 +30,7 @@ import { CustomSportsSheet } from '../components/CustomSportsSheet';
 import { LogoMark, SportGlyph } from '../components/glyphs';
 import { PosterSheet } from '../components/PosterSheet';
 import type { ConfirmOptions } from '../components/Sheet';
-import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
+import { type BadgeStatus } from '../data/badges';
 import { CORE_SPORTS, formatSportTotal, sportConfig, visibleSportIds } from '../data/sports';
 import { formatDuration, formatHours, todayKey } from '../lib/date';
 import { buildMonthlySeries, type OverallStats } from '../lib/stats';
@@ -94,9 +94,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
   useEffect(() => {
     setAvatarFailed(false);
   }, [avatarUrl]);
-
-  const unlockedCount = countUnlocked(badges);
-  const level = getLevelInfo(unlockedCount);
 
   const monthly = useMemo(() => buildMonthlySeries(workouts, 6, today), [workouts, today]);
 
@@ -258,9 +255,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
           <p className="eyebrow">PROFILE</p>
           <h1>我的</h1>
         </div>
-        <span className="head-count">
-          {level.current.name} · Lv.{level.current.level}
-        </span>
       </header>
 
       {profile.isDemo ? (
@@ -333,10 +327,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             </div>
           )}
           <div className="profile-tags">
-            <span className="level-pill">
-              <span className="level-pill-dot" aria-hidden="true" />
-              Lv.{level.current.level} {level.current.name}
-            </span>
             <span className="soft-pill stat-pill">
               累计打卡 <b>{stats.totalSessions}</b> 次
             </span>
@@ -346,7 +336,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             <span className="soft-pill stat-pill">
               累计时长 <b>{formatHours(stats.totalDurationMin)}</b> 小时
             </span>
-            <span className="soft-pill">已点亮 {unlockedCount} 枚徽章</span>
             {account ? (
               <span
                 className="soft-pill profile-handle"
@@ -362,20 +351,14 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
 
       <section className="panel">
         <div className="panel-head">
-          <div>
-            <h2>训练热力图</h2>
-            <p>从第一次打卡到今天的每一次出发，点击格子查看当日总次数、距离与时长</p>
-          </div>
+          <h2>训练热力图</h2>
         </div>
         <Heatmap workouts={workouts} weeks={18} customSports={customSports} />
       </section>
 
       <section className="panel">
         <div className="panel-head">
-          <div>
-            <h2>运动分布</h2>
-            <p>按打卡次数占比，并展示各项目累计</p>
-          </div>
+          <h2>运动分布</h2>
         </div>
         {stats.totalSessions > 0 ? (
           <div className="dist-ring">
@@ -426,20 +409,14 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
 
       <section className="panel">
         <div className="panel-head">
-          <div>
-            <h2>近 6 个月节奏</h2>
-            <p>每月打卡次数</p>
-          </div>
+          <h2>近 6 个月节奏</h2>
         </div>
         <MonthlyBars points={monthly} />
       </section>
 
       <section className="panel">
         <div className="panel-head">
-          <div>
-            <h2>设置</h2>
-            <p>目标与数据管理</p>
-          </div>
+          <h2>设置</h2>
         </div>
 
         <div className="setting-row">
