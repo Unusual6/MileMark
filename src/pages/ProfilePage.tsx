@@ -32,8 +32,7 @@ import { PosterSheet } from '../components/PosterSheet';
 import type { ConfirmOptions } from '../components/Sheet';
 import { countUnlocked, getLevelInfo, type BadgeStatus } from '../data/badges';
 import { CORE_SPORTS, formatSportTotal, sportConfig, visibleSportIds } from '../data/sports';
-import { diffDays, formatDuration, formatHours, toKey, todayKey } from '../lib/date';
-import { formatInt } from '../lib/format';
+import { formatDuration, formatHours, todayKey } from '../lib/date';
 import { buildMonthlySeries, type OverallStats } from '../lib/stats';
 import { formatSyncTime, useCloudSync, type CloudStatus } from '../store/cloudSync';
 import { actions } from '../store/useAppState';
@@ -98,11 +97,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
 
   const unlockedCount = countUnlocked(badges);
   const level = getLevelInfo(unlockedCount);
-
-  const joinedDays = useMemo(() => {
-    const joined = toKey(new Date(profile.joinedAt));
-    return Math.max(1, diffDays(today, joined) + 1);
-  }, [profile.joinedAt, today]);
 
   const monthly = useMemo(() => buildMonthlySeries(workouts, 6, today), [workouts, today]);
 
@@ -343,7 +337,15 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
               <span className="level-pill-dot" aria-hidden="true" />
               Lv.{level.current.level} {level.current.name}
             </span>
-            <span className="soft-pill">加入 {joinedDays} 天</span>
+            <span className="soft-pill stat-pill">
+              累计打卡 <b>{stats.totalSessions}</b> 次
+            </span>
+            <span className="soft-pill stat-pill">
+              活跃天数 <b>{stats.activeDays}</b> 天
+            </span>
+            <span className="soft-pill stat-pill">
+              累计时长 <b>{formatHours(stats.totalDurationMin)}</b> 小时
+            </span>
             <span className="soft-pill">已点亮 {unlockedCount} 枚徽章</span>
             {account ? (
               <span
@@ -356,75 +358,6 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
             {account?.id ? <span className="soft-pill">ID {account.id}</span> : null}
           </div>
         </div>
-      </section>
-
-      <div className="stat-grid">
-        <div className="stat-card">
-          <span className="stat-label">累计打卡</span>
-          <strong className="stat-value">
-            {stats.totalSessions}
-            <small>次</small>
-          </strong>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">累计时长</span>
-          <strong className="stat-value">
-            {formatHours(stats.totalDurationMin)}
-            <small>小时</small>
-          </strong>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">累计消耗</span>
-          <strong className="stat-value">
-            {formatInt(stats.totalCalories)}
-            <small>千卡</small>
-          </strong>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">活跃天数</span>
-          <strong className="stat-value">
-            {stats.activeDays}
-            <small>天</small>
-          </strong>
-        </div>
-      </div>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>运动分布</h2>
-            <p>按打卡次数统计</p>
-          </div>
-        </div>
-        {stats.totalSessions > 0 ? (
-          <div className="dist-body">
-            <Donut data={donutData} total={stats.totalSessions} />
-            <ul className="dist-legend">
-              {donutData.map((d) => (
-                <li key={d.id}>
-                  <span className="dist-dot" style={{ background: d.color }} />
-                  <span className="dist-name">{d.name}</span>
-                  <span className="dist-count">{d.sessions} 次</span>
-                  <span className="dist-pct">
-                    {Math.round((d.sessions / stats.totalSessions) * 100)}%
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="panel-empty">完成第一次训练后，这里会显示你的项目分布。</p>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>近 6 个月节奏</h2>
-            <p>每月打卡次数</p>
-          </div>
-        </div>
-        <MonthlyBars points={monthly} />
       </section>
 
       <section className="panel">
@@ -440,15 +373,26 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>各项目累计</h2>
-            <p>每一个项目，都值得被记住</p>
+            <h2>运动分布</h2>
+            <p>按打卡次数占比，并展示各项目累计</p>
           </div>
         </div>
-        <ul className="sport-totals">
+        {stats.totalSessions > 0 ? (
+          <div className="dist-ring">
+            <Donut data={donutData} total={stats.totalSessions} />
+          </div>
+        ) : (
+          <p className="panel-empty">完成第一次训练后，这里会显示你的项目分布。</p>
+        )}
+        <ul className="sport-totals sport-totals-merged">
           {visibleSports.map((id) => {
             const sport = sportConfig(id, customSports);
             const s = stats.bySport[id];
             const sessions = s?.sessions ?? 0;
+            const pct =
+              stats.totalSessions > 0
+                ? Math.round((sessions / stats.totalSessions) * 100)
+                : 0;
             return (
               <li
                 key={id}
@@ -466,13 +410,28 @@ export function ProfilePage({ state, stats, badges, askConfirm, showToast }: Pro
                       : '尚未开始'}
                   </small>
                 </span>
-                <span className="sport-total-value">
-                  {s && sessions > 0 ? formatSportTotal(id, s, customSports) : '—'}
+                <span className="sport-total-side">
+                  <span className="sport-total-value">
+                    {s && sessions > 0 ? formatSportTotal(id, s, customSports) : '—'}
+                  </span>
+                  {sessions > 0 ? (
+                    <span className="sport-total-pct">{pct}%</span>
+                  ) : null}
                 </span>
               </li>
             );
           })}
         </ul>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>近 6 个月节奏</h2>
+            <p>每月打卡次数</p>
+          </div>
+        </div>
+        <MonthlyBars points={monthly} />
       </section>
 
       <section className="panel">
