@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { countUnlocked, evaluateBadges, getLevelInfo } from '../data/badges';
 import { createDemoState } from '../data/demo';
 import { PRESET_SPORT_IDS, formatSportTotal } from '../data/sports';
-import { diffDays, formatHours, fromKey, toKey, todayKey } from './date';
+import { addDays, diffDays, formatHours, fromKey, toKey, todayKey } from './date';
 import { formatInt } from './format';
+import { computePersonalBests } from './pb';
 import {
   POSTER_HEATMAP_WEEKS,
   POSTER_HEIGHT,
@@ -84,16 +85,54 @@ describe('buildPosterModel', () => {
     expect(model.level).toEqual({ level: 4, name: '突破者' });
     expect(model.level).toEqual({ level: level.current.level, name: level.current.name });
 
-    // 四项核心数据
-    expect(model.stats.map((s) => s.label)).toEqual(['打卡次数', '累计时长', '消耗热量', '活跃天数']);
-    expect(model.stats.map((s) => s.unit)).toEqual(['次', '小时', '千卡', '天']);
+    // 两项核心数据：去掉消耗热量与活跃天数（活跃天数已在热力图卡头展示）
+    expect(model.stats.map((s) => s.label)).toEqual(['打卡次数', '累计时长']);
+    expect(model.stats.map((s) => s.unit)).toEqual(['次', '小时']);
     expect(model.stats[0].value).toBe(formatInt(stats.totalSessions));
     expect(model.stats[1].value).toBe(formatHours(stats.totalDurationMin));
-    expect(model.stats[2].value).toBe(formatInt(stats.totalCalories));
-    expect(model.stats[3].value).toBe(formatInt(stats.activeDays));
     expect(model.stats[0].accent).toBe(true);
-    expect(model.stats.slice(1).every((s) => !s.accent)).toBe(true);
+    expect(model.stats[1].accent).toBeFalsy();
     expect(model.sportTotal).toBe(67);
+
+    // 运动 PB：有记录的项目按打卡次数降序（最多 6 项），主 PB + 其余分项摘要
+    expect(model.pbs.map((p) => p.sport)).toEqual([
+      'pullup',
+      'swim',
+      'custom-core01',
+      'hike',
+      'ski',
+    ]);
+    const demoPBs = computePersonalBests(
+      demo.workouts,
+      demo.profile.customSports,
+      model.pbs.map((p) => p.sport),
+    );
+    model.pbs.forEach((pb, i) => {
+      const [primary, ...rest] = demoPBs[i].items;
+      expect(pb.label).toBe(primary.label);
+      expect(pb.value).toBe(primary.value);
+      expect(pb.date).toBe(primary.date);
+      expect(pb.sub).toBe(
+        rest
+          .filter((item) => item.value !== '—')
+          .map((item) => `${item.label} ${item.value}`)
+          .join(' · '),
+      );
+    });
+    expect(model.pbs[0]).toMatchObject({
+      name: '引体向上',
+      label: '当天总容量',
+      value: '18 个',
+      date: addDays(TODAY, -15),
+    });
+    expect(model.pbs[1]).toMatchObject({ name: '游泳', label: '最远距离', value: '2,000 米' });
+    expect(model.pbs[2]).toMatchObject({
+      name: '核心训练',
+      label: '单次最多',
+      value: '22 次',
+      date: addDays(TODAY, -16),
+    });
+    expect(model.pbs[4]).toMatchObject({ name: '滑雪', label: '最高速度', value: '58.6 km/h' });
 
     // 项目分布：预设 + 自定义共 5 行、占比合计为 1、有记录项目展示累计成绩
     expect(model.sportRows.map((r) => r.id)).toEqual([
@@ -134,7 +173,8 @@ describe('buildPosterModel', () => {
     expect(model.nickname).toBe('运动者');
     expect(model.isDemo).toBe(false);
     expect(model.joinedDays).toBe(1);
-    expect(model.stats.map((s) => s.value)).toEqual(['0', '0', '0', '0']);
+    expect(model.stats.map((s) => s.value)).toEqual(['0', '0']);
+    expect(model.pbs).toEqual([]);
     expect(model.sportTotal).toBe(0);
     // 空数据展示预设的 4 个项目
     expect(model.sportRows.map((r) => r.id)).toEqual(PRESET_SPORT_IDS);
@@ -163,7 +203,6 @@ describe('buildPosterModel', () => {
     expect(model.joinedDays).toBe(29);
     expect(model.stats[0].value).toBe('2');
     expect(model.stats[1].value).toBe('5.0');
-    expect(model.stats[3].value).toBe('2');
     expect(model.currentStreak).toBe(2);
     expect(model.longestStreak).toBe(2);
     expect(model.heatmapActiveDays).toBe(2);
@@ -178,6 +217,23 @@ describe('buildPosterModel', () => {
     expect(pullup).toMatchObject({ sessions: 1, total: '40 个', share: 0.5 });
     expect(swim).toMatchObject({ sessions: 0, total: '—', share: 0 });
     expect(stats.bySport.pullup.totalReps).toBe(40);
+
+    // 运动 PB：同次数按可见项目顺序（引体先于跑步），零时长记录仍产生当天总容量 PB
+    expect(model.pbs.map((p) => p.sport)).toEqual(['pullup', 'run']);
+    expect(model.pbs[0]).toMatchObject({
+      name: '引体向上',
+      label: '当天总容量',
+      value: '40 个',
+      date: '2026-12-29',
+      sub: '单组最多 40 个',
+    });
+    expect(model.pbs[1]).toMatchObject({
+      name: '跑步',
+      label: '最远距离',
+      value: '5 km',
+      date: '2026-12-28',
+    });
+    expect(model.pbs[1].sub).toContain('最长时长 5 小时');
   });
 
   test('自定义运动：仅展示定义与记录对应的行', () => {
@@ -213,6 +269,15 @@ describe('buildPosterModel', () => {
       sessions: 1,
       total: '45 分钟',
       share: 1,
+    });
+    expect(model.pbs).toHaveLength(1);
+    expect(model.pbs[0]).toMatchObject({
+      sport: 'custom-yoga01',
+      name: '瑜伽',
+      label: '最长时长',
+      value: '45 分钟',
+      date: '2026-12-29',
+      sub: '',
     });
   });
 
@@ -302,13 +367,20 @@ describe('drawPoster', () => {
     expect(all).toContain('每一步，都算数');
     expect(all).toContain('当前连续 6 天');
     expect(all).toContain('17/27');
-    for (const label of ['打卡次数', '累计时长', '消耗热量', '活跃天数']) {
+    for (const label of ['打卡次数', '累计时长', '运动 PB', '个人最好成绩']) {
       expect(all).toContain(label);
     }
+    expect(all).not.toContain('消耗热量');
+    expect(all).not.toContain('活跃天数');
     for (const row of model.sportRows) {
       expect(all).toContain(row.name);
     }
     expect(all).toContain('核心训练');
+    for (const pb of model.pbs) {
+      expect(all).toContain(pb.name);
+      expect(all).toContain(`· ${pb.label}`);
+      expect(all).toContain(pb.value);
+    }
   });
 
   test('空数据海报使用占位脚标', async () => {
@@ -318,6 +390,9 @@ describe('drawPoster', () => {
     const all = texts.map((t) => t.text);
     expect(all).toContain('今天就开始');
     expect(all).toContain('0');
+    expect(all).toContain('运动 PB');
+    expect(all).toContain('完成第一次训练后，这里会展示你的运动 PB');
+    expect(all).not.toContain('消耗热量');
   });
 });
 

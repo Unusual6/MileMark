@@ -3,6 +3,7 @@ import { formatSportTotal, sportConfig, visibleSportIds } from '../data/sports';
 import type { CustomSport, SportId, Workout } from '../types';
 import { diffDays, formatHours, toKey, todayKey } from './date';
 import { formatInt } from './format';
+import { computePersonalBests } from './pb';
 import { buildHeatmap, type HeatmapData, type OverallStats } from './stats';
 
 // ── 海报规格 ──────────────────────────────────────────────
@@ -66,6 +67,20 @@ export interface PosterSportRow {
   share: number;
 }
 
+export interface PosterPB {
+  sport: SportId;
+  name: string;
+  color: string;
+  /** 主 PB 名称（如 最远距离 / 当天总容量） */
+  label: string;
+  /** 主 PB 成绩（如 2000 米 / 50 个），无记录时不会出现在列表中 */
+  value: string;
+  /** 达成日期 YYYY-MM-DD */
+  date?: string;
+  /** 其余分项 PB 摘要（如 单组最多 18 个） */
+  sub: string;
+}
+
 export interface PosterModel {
   nickname: string;
   isDemo: boolean;
@@ -76,6 +91,7 @@ export interface PosterModel {
   unlockedBadges: number;
   totalBadges: number;
   stats: PosterStat[];
+  pbs: PosterPB[];
   sportTotal: number;
   sportRows: PosterSportRow[];
   heatmap: HeatmapData;
@@ -108,12 +124,11 @@ export function buildPosterModel(input: PosterInput): PosterModel {
   const statCards: PosterStat[] = [
     { label: '打卡次数', value: formatInt(stats.totalSessions), unit: '次', accent: true },
     { label: '累计时长', value: hoursText, unit: '小时' },
-    { label: '消耗热量', value: formatInt(stats.totalCalories), unit: '千卡' },
-    { label: '活跃天数', value: formatInt(stats.activeDays), unit: '天' },
   ];
 
   // 海报最多展示 6 行：有记录的按次数降序优先，不足时用其余可见项目补齐
   const visible = visibleSportIds(customSports, workouts.map((w) => w.sport));
+  const visibleOrder = new Map<SportId, number>(visible.map((id, i) => [id, i]));
   const present = visible
     .filter((id) => (stats.bySport[id]?.sessions ?? 0) > 0)
     .sort((a, b) => (stats.bySport[b]?.sessions ?? 0) - (stats.bySport[a]?.sessions ?? 0));
@@ -140,6 +155,32 @@ export function buildPosterModel(input: PosterInput): PosterModel {
       };
     });
 
+  // 运动 PB：有记录的项目按次数降序展示，最多 6 项，主 PB + 其余分项摘要
+  const pbs: PosterPB[] = computePersonalBests(workouts, customSports, visible)
+    .filter((pb) => pb.hasRecords)
+    .sort(
+      (a, b) =>
+        b.sessions - a.sessions ||
+        (visibleOrder.get(a.sport) ?? 0) - (visibleOrder.get(b.sport) ?? 0),
+    )
+    .slice(0, 6)
+    .map((pb) => {
+      const cfg = sportConfig(pb.sport, customSports);
+      const [primary, ...rest] = pb.items;
+      return {
+        sport: pb.sport,
+        name: cfg.name,
+        color: cfg.color,
+        label: primary.label,
+        value: primary.value,
+        date: primary.date,
+        sub: rest
+          .filter((item) => item.value !== '—')
+          .map((item) => `${item.label} ${item.value}`)
+          .join(' · '),
+      };
+    });
+
   const heatmap = buildHeatmap(workouts, POSTER_HEATMAP_WEEKS, today);
 
   return {
@@ -151,6 +192,7 @@ export function buildPosterModel(input: PosterInput): PosterModel {
     unlockedBadges: unlocked,
     totalBadges: badges.length,
     stats: statCards,
+    pbs,
     sportTotal: stats.totalSessions,
     sportRows,
     heatmap,
@@ -345,10 +387,10 @@ function paintHero(ctx: Ctx, model: PosterModel): void {
   // 眉题
   setFont(ctx, 700, 20);
   ctx.fillStyle = C.brand;
-  const ebW = drawTrackingText(ctx, 'TRAINING REPORT', PAD, 204, 3.4);
+  const ebW = drawTrackingText(ctx, 'TRAINING REPORT', PAD, 190, 3.4);
   setFont(ctx, 500, 20);
   ctx.fillStyle = C.muted;
-  ctx.fillText('· 运动战报', PAD + ebW + 16, 204);
+  ctx.fillText('· 运动战报', PAD + ebW + 16, 190);
 
   // 等级胶囊（右侧）
   const levelText = `Lv.${model.level.level} ${model.level.name}`;
@@ -356,8 +398,8 @@ function paintHero(ctx: Ctx, model: PosterModel): void {
   const levelTextW = ctx.measureText(levelText).width;
   const pillW = levelTextW + 62;
   const pillX = RIGHT - pillW;
-  const pillY = 252;
-  const pillH = 48;
+  const pillY = 214;
+  const pillH = 44;
 
   roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
   ctx.fillStyle = C.brandSoft;
@@ -366,15 +408,15 @@ function paintHero(ctx: Ctx, model: PosterModel): void {
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(pillX + 26, pillY + 24, 5, 0, Math.PI * 2);
+  ctx.arc(pillX + 26, pillY + 22, 5, 0, Math.PI * 2);
   ctx.fillStyle = C.brand;
   ctx.fill();
   ctx.fillStyle = C.brandInk;
-  ctx.fillText(levelText, pillX + 41, pillY + 31);
+  ctx.fillText(levelText, pillX + 41, pillY + 29);
 
   // 昵称
   const maxNameW = pillX - PAD - 32;
-  let nameSize = 72;
+  let nameSize = 68;
   setFont(ctx, 800, nameSize);
   while (nameSize > 40 && ctx.measureText(model.nickname).width > maxNameW) {
     nameSize -= 2;
@@ -382,7 +424,7 @@ function paintHero(ctx: Ctx, model: PosterModel): void {
   }
   const nameText = fitText(ctx, model.nickname, maxNameW);
   ctx.fillStyle = C.text;
-  ctx.fillText(nameText, PAD, 298);
+  ctx.fillText(nameText, PAD, 286);
 
   // 副信息行
   drawRich(
@@ -396,15 +438,13 @@ function paintHero(ctx: Ctx, model: PosterModel): void {
       { text: ' 枚徽章', color: C.muted, weight: 500, size: 22 },
     ],
     PAD,
-    358,
+    336,
   );
 }
 
-function paintStats(ctx: Ctx, model: PosterModel): void {
+function paintStats(ctx: Ctx, model: PosterModel, cardY: number, cardH: number): void {
   const gap = 16;
   const cardW = (CONTENT_W - gap * (model.stats.length - 1)) / model.stats.length;
-  const cardY = 398;
-  const cardH = 156;
 
   model.stats.forEach((stat, i) => {
     const x = PAD + i * (cardW + gap);
@@ -424,13 +464,13 @@ function paintStats(ctx: Ctx, model: PosterModel): void {
 
     setFont(ctx, 600, 19);
     ctx.fillStyle = stat.accent ? 'rgba(233, 255, 178, 0.92)' : C.muted;
-    ctx.fillText(stat.label, x + 22, cardY + 46);
+    ctx.fillText(stat.label, x + 22, cardY + 36);
 
     setFont(ctx, 600, 18);
     const unitW = ctx.measureText(stat.unit).width;
     const maxValueW = cardW - 44 - unitW - 8;
 
-    let size = 80;
+    let size = 66;
     setFont(ctx, 700, size, 'num');
     while (size > 40 && ctx.measureText(stat.value).width > maxValueW) {
       size -= 2;
@@ -438,7 +478,7 @@ function paintStats(ctx: Ctx, model: PosterModel): void {
     }
     const valueText = fitText(ctx, stat.value, maxValueW);
     const valueW = ctx.measureText(valueText).width;
-    const baseY = cardY + 128;
+    const baseY = cardY + 92;
 
     ctx.fillStyle = stat.accent ? C.brand : C.text;
     ctx.fillText(valueText, x + 22, baseY);
@@ -449,27 +489,102 @@ function paintStats(ctx: Ctx, model: PosterModel): void {
   });
 }
 
-function paintSports(ctx: Ctx, model: PosterModel): void {
-  const cardY = 578;
-  const cardH = 330;
+function pbCardHeight(pbCount: number): number {
+  return pbCount === 0 ? 108 : 48 + Math.ceil(pbCount / 3) * 68 + 14;
+}
+
+function paintPBs(ctx: Ctx, model: PosterModel, cardY: number, cardH: number): void {
   drawCard(ctx, PAD, cardY, CONTENT_W, cardH, 32);
 
   setFont(ctx, 700, 24);
   ctx.fillStyle = C.text;
   ctx.textAlign = 'left';
-  ctx.fillText('项目分布', INNER_LEFT, cardY + 42);
+  ctx.fillText('运动 PB', INNER_LEFT, cardY + 38);
 
-  setFont(ctx, 500, 17);
+  setFont(ctx, 500, 16);
   ctx.fillStyle = C.muted2;
   ctx.textAlign = 'right';
-  ctx.fillText('按打卡次数占比', INNER_RIGHT, cardY + 40);
+  ctx.fillText('个人最好成绩', INNER_RIGHT, cardY + 36);
+  ctx.textAlign = 'left';
+
+  if (model.pbs.length === 0) {
+    setFont(ctx, 500, 18);
+    ctx.fillStyle = C.muted;
+    ctx.fillText('完成第一次训练后，这里会展示你的运动 PB', INNER_LEFT, cardY + 84);
+    return;
+  }
+
+  const cols = 3;
+  const colGap = 18;
+  const cellW = (INNER_RIGHT - INNER_LEFT - colGap * (cols - 1)) / cols;
+  const rowsTop = cardY + 48;
+  const rowH = 68;
+
+  model.pbs.forEach((pb, i) => {
+    const x = INNER_LEFT + (i % cols) * (cellW + colGap);
+    const top = rowsTop + Math.floor(i / cols) * rowH;
+
+    ctx.beginPath();
+    ctx.arc(x + 5, top + 12, 5, 0, Math.PI * 2);
+    ctx.fillStyle = pb.color;
+    ctx.fill();
+
+    setFont(ctx, 600, 19);
+    ctx.fillStyle = C.text;
+    ctx.fillText(pb.name, x + 18, top + 18);
+    const nameW = ctx.measureText(pb.name).width;
+
+    const dateText = pb.date ? `${pb.date.slice(5, 7)}.${pb.date.slice(8, 10)}` : '';
+    let dateW = 0;
+    if (dateText) {
+      setFont(ctx, 500, 14, 'num');
+      dateW = ctx.measureText(dateText).width;
+      ctx.fillStyle = C.muted2;
+      ctx.textAlign = 'right';
+      ctx.fillText(dateText, x + cellW, top + 17);
+      ctx.textAlign = 'left';
+    }
+
+    const labelMax = cellW - 18 - nameW - 8 - (dateW > 0 ? dateW + 10 : 0);
+    setFont(ctx, 500, 15);
+    ctx.fillStyle = C.muted;
+    ctx.fillText(
+      fitText(ctx, `· ${pb.label}`, Math.max(20, labelMax)),
+      x + 18 + nameW + 8,
+      top + 17,
+    );
+
+    setFont(ctx, 700, 30, 'num');
+    ctx.fillStyle = C.text;
+    ctx.fillText(fitText(ctx, pb.value, cellW), x, top + 46);
+
+    if (pb.sub) {
+      setFont(ctx, 500, 13);
+      ctx.fillStyle = C.muted2;
+      ctx.fillText(fitText(ctx, pb.sub, cellW), x, top + 64);
+    }
+  });
+}
+
+function paintSports(ctx: Ctx, model: PosterModel, cardY: number, cardH: number): void {
+  drawCard(ctx, PAD, cardY, CONTENT_W, cardH, 32);
+
+  setFont(ctx, 700, 24);
+  ctx.fillStyle = C.text;
+  ctx.textAlign = 'left';
+  ctx.fillText('项目分布', INNER_LEFT, cardY + 38);
+
+  setFont(ctx, 500, 16);
+  ctx.fillStyle = C.muted2;
+  ctx.textAlign = 'right';
+  ctx.fillText('按打卡次数占比', INNER_RIGHT, cardY + 36);
   ctx.textAlign = 'left';
 
   // 圆环
   const cx = 214;
-  const cy = cardY + 190;
-  const ringR = 92;
-  const ringW = 30;
+  const cy = cardY + 146;
+  const ringR = 78;
+  const ringW = 26;
 
   ctx.beginPath();
   ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
@@ -497,20 +612,20 @@ function paintSports(ctx: Ctx, model: PosterModel): void {
 
   // 圆环中心
   ctx.textAlign = 'center';
-  setFont(ctx, 700, 68, 'num');
+  setFont(ctx, 700, 56, 'num');
   ctx.fillStyle = C.text;
-  ctx.fillText(formatInt(model.sportTotal), cx, cy + 8);
-  setFont(ctx, 500, 17);
+  ctx.fillText(formatInt(model.sportTotal), cx, cy + 6);
+  setFont(ctx, 500, 15);
   ctx.fillStyle = C.muted;
-  ctx.fillText('总打卡', cx, cy + 38);
+  ctx.fillText('总打卡', cx, cy + 29);
   ctx.textAlign = 'left';
 
   // 图例
-  const lx = 352;
-  const rowsTop = cardY + 60;
-  const rowH = 42;
+  const lx = 326;
+  const rowsTop = cardY + 48;
+  const rowH = 32;
   model.sportRows.forEach((row, i) => {
-    const baseY = rowsTop + i * rowH + 27;
+    const baseY = rowsTop + i * rowH + 21;
     const empty = row.sessions === 0;
 
     if (i < model.sportRows.length - 1) {
@@ -523,16 +638,16 @@ function paintSports(ctx: Ctx, model: PosterModel): void {
     }
 
     ctx.beginPath();
-    ctx.arc(lx + 6, baseY - 7, 6, 0, Math.PI * 2);
+    ctx.arc(lx + 5, baseY - 6, 5, 0, Math.PI * 2);
     ctx.fillStyle = empty ? 'rgba(255, 255, 255, 0.16)' : row.color;
     ctx.fill();
 
-    setFont(ctx, 600, 21);
+    setFont(ctx, 600, 19);
     ctx.fillStyle = empty ? C.muted2 : C.text;
-    ctx.fillText(row.name, lx + 24, baseY);
+    ctx.fillText(row.name, lx + 22, baseY);
 
     if (empty) {
-      setFont(ctx, 600, 20);
+      setFont(ctx, 600, 18);
       ctx.fillStyle = C.muted2;
       ctx.textAlign = 'right';
       ctx.fillText('—', INNER_RIGHT, baseY);
@@ -540,28 +655,26 @@ function paintSports(ctx: Ctx, model: PosterModel): void {
       return;
     }
 
-    setFont(ctx, 600, 22, 'num');
+    setFont(ctx, 600, 20, 'num');
     ctx.fillStyle = C.text;
     const totalW = ctx.measureText(row.total).width;
     ctx.textAlign = 'right';
     ctx.fillText(row.total, INNER_RIGHT, baseY);
 
-    setFont(ctx, 500, 18);
+    setFont(ctx, 500, 16);
     ctx.fillStyle = C.muted;
-    ctx.fillText(`${row.sessions} 次`, INNER_RIGHT - totalW - 14, baseY - 1);
+    ctx.fillText(`${row.sessions} 次`, INNER_RIGHT - totalW - 12, baseY - 1);
     ctx.textAlign = 'left';
   });
 }
 
-function paintHeatmap(ctx: Ctx, model: PosterModel): void {
-  const cardY = 920;
-  const cardH = 340;
+function paintHeatmap(ctx: Ctx, model: PosterModel, cardY: number, cardH: number): void {
   drawCard(ctx, PAD, cardY, CONTENT_W, cardH, 32);
 
   setFont(ctx, 700, 24);
   ctx.fillStyle = C.text;
   ctx.textAlign = 'left';
-  ctx.fillText(`近 ${model.heatmapWeeks} 周训练热力图`, INNER_LEFT, cardY + 42);
+  ctx.fillText(`近 ${model.heatmapWeeks} 周训练热力图`, INNER_LEFT, cardY + 36);
 
   drawRich(
     ctx,
@@ -573,29 +686,29 @@ function paintHeatmap(ctx: Ctx, model: PosterModel): void {
       { text: ' 天', color: C.muted, weight: 500, size: 18 },
     ],
     INNER_RIGHT,
-    cardY + 41,
+    cardY + 35,
     'right',
   );
 
   const gridX = INNER_LEFT;
   const gridW = INNER_RIGHT - INNER_LEFT;
-  const gridY = cardY + 90;
+  const gridY = cardY + 76;
   const weeks = model.heatmapWeeks;
-  const gap = 5;
+  const gap = 4;
   const cell = (gridW - gap * (weeks - 1)) / weeks;
 
   // 月份标签
-  setFont(ctx, 500, 16);
+  setFont(ctx, 500, 15);
   ctx.fillStyle = C.muted2;
   for (const label of model.heatmap.labels) {
-    const x = gridX + label.index * (cell + gap) + 2;
+    const x = gridX + label.index * (cell + gap) + 1;
     const textW = ctx.measureText(label.text).width;
     if (x + textW > INNER_RIGHT) {
       ctx.textAlign = 'right';
-      ctx.fillText(label.text, INNER_RIGHT, cardY + 78);
+      ctx.fillText(label.text, INNER_RIGHT, cardY + 64);
       ctx.textAlign = 'left';
     } else {
-      ctx.fillText(label.text, x, cardY + 78);
+      ctx.fillText(label.text, x, cardY + 64);
     }
   }
 
@@ -605,7 +718,7 @@ function paintHeatmap(ctx: Ctx, model: PosterModel): void {
       const x = gridX + ci * (cell + gap);
       const y = gridY + di * (cell + gap);
       ctx.fillStyle = day.isFuture ? 'rgba(255, 255, 255, 0.022)' : HEAT_FILLS[day.level];
-      roundRectPath(ctx, x, y, cell, cell, 7);
+      roundRectPath(ctx, x, y, cell, cell, 6);
       ctx.fill();
     });
   });
@@ -656,10 +769,36 @@ function paintFooter(ctx: Ctx, model: PosterModel): void {
   }
 }
 
+// ── 版式与绘制入口 ────────────────────────────────────────
+
+interface PosterLayout {
+  statsY: number;
+  statsH: number;
+  pbY: number;
+  pbH: number;
+  sportsY: number;
+  sportsH: number;
+  heatY: number;
+  heatH: number;
+}
+
+function posterLayout(model: PosterModel): PosterLayout {
+  const gap = 14;
+  const statsY = 358;
+  const statsH = 110;
+  const pbY = statsY + statsH + gap;
+  const pbH = pbCardHeight(model.pbs.length);
+  const sportsY = pbY + pbH + gap;
+  const sportsH = 252;
+  const heatY = sportsY + sportsH + gap;
+  const heatH = 322;
+  return { statsY, statsH, pbY, pbH, sportsY, sportsH, heatY, heatH };
+}
+
 // ── 字体与导出 ────────────────────────────────────────────
 
 const FONT_SAMPLE =
-  '运动战报每一步，都算数打卡次数累计时长消耗热量千卡活跃天项目分布按占比总加入已点亮枚徽章截至示例数据近周训练热力图最长连续当前就开开始年月个跑步游泳滑雪引体向上骑行徒步初行者进阶者挑战者突破者传奇与里程碑' +
+  '运动战报每一步，都算数打卡次数累计时长活跃天项目分布按占比总加入已点亮枚徽章截至示例数据近周训练热力图最长连续当前就开开始年月个人最好成绩完成第一次训练后这里会展示你的最远距离最快配速最长时长最高速度最大落差最大爬升当天总容量单组最多双力臂单次每组均速米小时分钟个跑步游泳滑雪引体向上骑行徒步初行者进阶者挑战者突破者传奇与里程碑' +
   ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,/%·—';
 
 async function ensureFonts(sample: string): Promise<void> {
@@ -690,6 +829,8 @@ export async function drawPoster(canvas: HTMLCanvasElement, model: PosterModel):
 
   const sample = `${FONT_SAMPLE}${model.nickname}${model.sportRows
     .map((r) => r.name)
+    .join('')}${model.pbs
+    .map((p) => `${p.name}${p.label}${p.value}${p.sub}`)
     .join('')}${model.heatmap.labels.map((l) => l.text).join('')}`;
   await ensureFonts(sample);
 
@@ -698,12 +839,14 @@ export async function drawPoster(canvas: HTMLCanvasElement, model: PosterModel):
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 
+  const layout = posterLayout(model);
   paintBackground(ctx);
   paintHeader(ctx, model);
   paintHero(ctx, model);
-  paintStats(ctx, model);
-  paintSports(ctx, model);
-  paintHeatmap(ctx, model);
+  paintStats(ctx, model, layout.statsY, layout.statsH);
+  paintPBs(ctx, model, layout.pbY, layout.pbH);
+  paintSports(ctx, model, layout.sportsY, layout.sportsH);
+  paintHeatmap(ctx, model, layout.heatY, layout.heatH);
   paintFooter(ctx, model);
 }
 

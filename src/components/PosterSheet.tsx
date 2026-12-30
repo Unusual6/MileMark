@@ -207,7 +207,7 @@ export function PosterSheet({ state, stats, badges, onClose, onExportJSON, showT
           ) : null}
         </div>
         <p className="poster-hint">
-          海报包含累计数据、项目分布与近 {model.heatmapWeeks} 周热力图，可保存为 1080×1440
+          海报包含累计数据、运动 PB、项目分布与近 {model.heatmapWeeks} 周热力图，可保存为 1080×1440
           高清图片分享到社交平台。
         </p>
         <button type="button" className="poster-backup" onClick={onExportJSON}>

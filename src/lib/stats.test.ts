@@ -198,6 +198,25 @@ describe('computeStats', () => {
     expect(todayCell?.sports).toEqual(['swim', 'ski', 'pullup']);
   });
 
+  test('热力等级：未填时长的打卡按最浅活跃等级展示', () => {
+    const workouts = [
+      workout({ sport: 'pullup', date: TODAY, durationMin: 0, reps: 30 }),
+      workout({ sport: 'pullup', date: '2026-12-27', durationMin: 0, reps: 20 }),
+    ];
+    const heat = buildHeatmap(workouts, 2, TODAY);
+    const all = heat.columns.flatMap((c) => c.days);
+    expect(all.find((d) => d.date === TODAY)).toMatchObject({
+      sessions: 1,
+      minutes: 0,
+      level: 1,
+      sports: ['pullup'],
+    });
+    expect(all.find((d) => d.date === '2026-12-27')?.level).toBe(1);
+    // 未打卡的休息日仍为 0 级
+    expect(all.find((d) => d.date === '2026-12-26')).toMatchObject({ sessions: 0, level: 0 });
+    expect(heat.activeDays).toBe(2);
+  });
+
   test('月份标签在连月边界顺延而不是丢失', () => {
     const heat = buildHeatmap([], 3, '2026-11-10');
     expect(heat.columns.map((c) => c.weekStart)).toEqual([

@@ -267,8 +267,9 @@ export interface HeatmapData {
   activeDays: number;
 }
 
-function heatLevel(minutes: number): HeatLevel {
-  if (minutes <= 0) return 0;
+function heatLevel(minutes: number, sessions = 0): HeatLevel {
+  // 未填时长的打卡（如只记次数的引体）仍算活跃日，按最浅活跃等级展示
+  if (minutes <= 0) return sessions > 0 ? 1 : 0;
   if (minutes < 30) return 1;
   if (minutes < 60) return 2;
   if (minutes < 120) return 3;
@@ -342,7 +343,7 @@ export function buildHeatmap(
         date,
         sessions,
         minutes,
-        level: isFuture ? 0 : heatLevel(minutes),
+        level: isFuture ? 0 : heatLevel(minutes, sessions),
         isFuture,
         sports: isFuture ? [] : topSports(info?.counts),
       });
